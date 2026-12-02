@@ -558,6 +558,36 @@ body[data-live-state="error"] .live-reactor{border-color:var(--rd);box-shadow:0 
   position:fixed;inset:0;z-index:100;background:rgba(1, 5, 12, 0.92);
   display:none;place-items:center;padding:16px;backdrop-filter:blur(12px);
 }
+#chats-modal{
+  position:fixed;inset:0;z-index:110;background:rgba(1,5,12,.94);display:none;
+  place-items:center;padding:18px;backdrop-filter:blur(12px)
+}
+#chats-modal.abierto{display:grid}
+.chats-panel{
+  width:min(760px,96vw);max-height:88vh;display:flex;flex-direction:column;gap:12px;
+  padding:20px;background:linear-gradient(145deg,rgba(8,21,38,.98),rgba(2,9,18,.99));
+  border:1px solid var(--panel-border-bright);border-radius:16px;box-shadow:var(--shadow-deep),var(--shadow-glow)
+}
+.chats-header,.chats-toolbar,.chat-item,.chat-item-actions{display:flex;align-items:center;gap:9px}
+.chats-header,.chats-toolbar,.chat-item{justify-content:space-between}
+.chats-header h2{color:var(--cy);font-size:14px;letter-spacing:.18em;text-transform:uppercase}
+.chats-toolbar input{
+  flex:1;min-width:0;padding:9px 11px;border:1px solid var(--ln);border-radius:8px;
+  background:var(--surface-1);color:var(--tx);font:12px var(--f-hud)
+}
+.chats-panel button{
+  padding:8px 11px;border:1px solid var(--ln);border-radius:8px;background:var(--surface-2);
+  color:var(--tx);font:600 10px var(--f-hud);cursor:pointer
+}
+.chats-panel button:hover{border-color:var(--cy);color:var(--cy-bright)}
+.chats-panel button.peligro:hover{border-color:var(--rd);color:var(--rd)}
+#chats-list{list-style:none;overflow:auto;display:flex;flex-direction:column;gap:7px;min-height:80px}
+.chat-item{padding:10px;border:1px solid var(--ln2);border-radius:9px;background:var(--surface-1)}
+.chat-item-main{min-width:0;display:grid;gap:4px}
+.chat-item-title{color:var(--tx);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chat-item-date{color:var(--dim);font-size:9px}
+.chat-item-actions{flex-shrink:0}
+#chats-status{min-height:15px;color:var(--tx-sec);font-size:10px}
 #settings-modal.abierto{display:grid}
 #settings-modal .panel{
   width:min(1180px, 96vw);max-height:92vh;background:linear-gradient(145deg,rgba(8,21,38,.96),rgba(2,9,18,.98));
@@ -809,31 +839,6 @@ body[data-live-state="error"] .live-reactor{border-color:var(--rd);box-shadow:0 
   cursor:pointer;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--ln);
 }
 #modal button.pri{background:var(--au);color:#020c14;border-color:var(--au)}
-
-#portada{
-  position:fixed;inset:0;z-index:90;background:rgba(1, 5, 12, 0.7);display:grid;
-  place-items:center;backdrop-filter:blur(5px);transition:opacity .5s,visibility .5s;
-}
-#portada.fuera{opacity:0;visibility:hidden}
-#portada .panel{
-  width:min(540px, 92vw);background:linear-gradient(160deg, rgba(8, 32, 54, 0.95), rgba(3, 14, 26, 0.95));
-  border:1px solid var(--cy);border-radius:16px;box-shadow:0 0 40px var(--cy-g);padding:30px 24px;text-align:center;
-}
-.logo-g{
-  width:88px;height:88px;margin:10px auto 14px;border-radius:50%;border:2px solid var(--cy);
-  box-shadow:0 0 25px var(--cy-g), inset 0 0 20px var(--cy-g);display:grid;place-items:center;
-  position:relative;animation:latido 3s infinite ease-in-out;
-}
-.logo-g::after{content:"";width:40px;height:40px;border-radius:50%;background:radial-gradient(#fff, var(--cy));box-shadow:0 0 20px var(--cy)}
-#portada h2{color:var(--cy);font-size:16px;letter-spacing:.25em;text-transform:uppercase}
-#portada p{color:var(--tx-sec);font-size:13px;margin:12px 0 20px}
-#portada .ctl button{
-  padding:10px 24px;border-radius:8px;font:inherit;font-size:12px;font-weight:700;
-  cursor:pointer;letter-spacing:.12em;text-transform:uppercase;background:rgba(56,189,248,.15);
-  color:var(--cy);border:1px solid var(--cy);transition:.2s;
-}
-#portada .ctl button:hover{background:var(--cy);color:#020c14}
-#portada .ctl button.pri{background:var(--cy);color:#020c14}
 
 #boot{
   position:fixed;inset:0;z-index:150;background:var(--bg);display:grid;place-items:center;
@@ -1167,15 +1172,13 @@ body[data-estado="respondiendo"] .nucleo,body[data-estado="respondiendo"] .halo{
 .api-key-card:focus-within{border-color:rgba(93,190,220,.42);box-shadow:var(--shadow-glow)}
 
 #modal{background:rgba(1,6,12,.76);backdrop-filter:blur(16px)}
-#modal .panel,#portada .panel{
+#modal .panel{
   border-radius:20px;background:linear-gradient(145deg,rgba(11,30,47,.97),rgba(4,13,22,.98));
   border-color:rgba(108,192,220,.28);box-shadow:var(--shadow-deep),0 0 38px rgba(58,160,193,.12)
 }
-#modal h2,#portada h2{font:600 11px var(--f-mono);letter-spacing:.16em;color:#a8dfef}
-#modal button,#portada .ctl button{border-radius:9px}
-#modal button.pri,#portada .ctl button.pri{background:linear-gradient(135deg,#f1c47f,#dba95f);color:#1d170d;border-color:transparent}
-#portada .logo-g{border-color:#6bc9e7;box-shadow:0 0 24px rgba(70,184,220,.2),inset 0 0 16px rgba(70,184,220,.12)}
-#portada .logo-g::after{background:radial-gradient(#fff,#8bdcf1);box-shadow:0 0 18px rgba(90,202,233,.5)}
+#modal h2{font:600 11px var(--f-mono);letter-spacing:.16em;color:#a8dfef}
+#modal button{border-radius:9px}
+#modal button.pri{background:linear-gradient(135deg,#f1c47f,#dba95f);color:#1d170d;border-color:transparent}
 #boot{background:radial-gradient(ellipse at center,#0a2031,#030911 68%,#02060b)}
 .boot-title{font:600 25px var(--f-mono);letter-spacing:.3em;color:#a7e5f5;text-shadow:0 0 22px rgba(80,191,225,.28)}
 .boot-card{font-size:10px;color:#83cce0}
@@ -1287,6 +1290,10 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
     <li class="nav-item" id="nav-chat" role="button" tabindex="0" aria-label="Chat" title="Chat">
       <svg viewBox="0 0 24 24"><path d="M20 3H4a2 2 0 0 0-2 2v16l4-4h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm-2 10H6v-2h12v2Zm0-4H6V7h12v2Z"/></svg>
       <span>Chat</span>
+    </li>
+    <li class="nav-item" id="nav-chats" role="button" tabindex="0" aria-label="Chats recientes" title="Chats recientes">
+      <svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-9l-5 3v-3H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 5v2h12V8H6Zm0 5v2h9v-2H6Z"/></svg>
+      <span>Chats recientes</span>
     </li>
     <li class="nav-item" id="nav-personalizacion" role="button" tabindex="0" aria-label="Voz y personalización" title="Voz y personalización">
       <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm7 8h-2a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V21h2v-3.07A7 7 0 0 0 19 11Z"/></svg>
@@ -1694,22 +1701,20 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
 
 </main>
 
-<!-- Portada de Inicio -->
-<div id="portada">
-  <div class="panel">
-    <h2>Sistema en reposo</h2>
-    <div class="logo-g"></div>
-    <p>El micrófono permanece inactivo hasta que inicies una conversación JARVIS LIVE.</p>
-    <div class="ctl" style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap">
-      <button class="pri" id="ini-voz">Iniciar JARVIS LIVE</button>
-      <button id="ini-texto">Continuar por texto</button>
+<section id="chats-modal" role="dialog" aria-modal="true" aria-labelledby="chats-title">
+  <div class="chats-panel">
+    <header class="chats-header">
+      <h2 id="chats-title">Chats recientes</h2>
+      <button id="chats-close" type="button" aria-label="Cerrar chats recientes">Cerrar</button>
+    </header>
+    <div class="chats-toolbar">
+      <input id="chats-search" type="search" placeholder="Buscar conversaciones..." aria-label="Buscar conversaciones">
+      <button id="chat-new" type="button">Nueva conversación</button>
     </div>
-    <div class="ctl" style="margin-top:12px">
-      <button id="ini-ajustes">Configurar Micrófono, Claves e IAs</button>
-    </div>
-    <p class="aviso" id="ini-aviso" style="margin-top:10px;font-size:11px;color:var(--dim)"></p>
+    <ul id="chats-list" aria-live="polite"></ul>
+    <p id="chats-status" role="status" aria-live="polite"></p>
   </div>
-</div>
+</section>
 
 <!-- Modal de Confirmación -->
 <div id="modal">
@@ -1783,6 +1788,12 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
             <span class="summary-detail" id="cfg-general-voice-detail">La aplicación reintenta el micrófono si se interrumpe.</span>
           </article>
         </div>
+        <section class="cfg-section-block">
+          <h4>Nombre personalizado</h4>
+          <label for="cfg-nombre-usuario">¿Cómo te gustaría que te llame?</label>
+          <input id="cfg-nombre-usuario" maxlength="60" autocomplete="nickname">
+          <p class="hint">Se guarda localmente y JARVIS lo usa en sus saludos.</p>
+        </section>
         <section class="cfg-section-block">
           <h4>Activación por voz</h4>
           <label class="check-row">
@@ -1941,22 +1952,16 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
         <label class="check-row"><input id="cfg-sonidos-activos" type="checkbox"> Activar efectos sonoros sci-fi</label>
         </section>
         <section class="cfg-section-block">
-          <h4>Idioma y apariencia</h4>
-          <label for="cfg-idioma">Idioma de reconocimiento de voz</label>
-          <input id="cfg-idioma" autocomplete="off" placeholder="es">
+          <h4>Reconocimiento de voz local y apariencia</h4>
+          <p class="hint">Motor sherpa-onnx · modelo streaming Zipformer en español · CPU. La transcripción se procesa localmente; no se descarga al iniciar.</p>
+          <label for="cfg-sherpa-model-dir">Carpeta local del modelo sherpa-onnx</label>
+          <input id="cfg-sherpa-model-dir" autocomplete="off" placeholder="Ruta a la carpeta del modelo descargado">
+          <p class="hint">Modelo: sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06 (~156 MB). Si no está instalado, descargalo manualmente con <code>python download_sherpa_model.py</code>. El reconocimiento usa español.</p>
           <label for="cfg-tema">Tema visual del HUD</label>
           <select id="cfg-tema">
             <option value="cian">Cian · Holográfico</option>
             <option value="violeta">Violeta · Quantum Core</option>
             <option value="verde">Verde · Matrix Stealth</option>
-          </select>
-          <label for="cfg-modelo-whisper">Modelo de reconocimiento Whisper</label>
-          <select id="cfg-modelo-whisper">
-            <option value="tiny">tiny · rápido</option>
-            <option value="base">base · recomendado (más rápido)</option>
-            <option value="small">small · más preciso</option>
-            <option value="medium">medium · preciso</option>
-            <option value="large-v3">large-v3</option>
           </select>
         </section>
       </section>
@@ -2305,6 +2310,7 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
 const $ = id => document.getElementById(id);
 const NOMBRE = "{{NOMBRE}}";
 const T = new URLSearchParams(location.search).get('t') || '';
+let confirmacionActualId = null;
 const H = {'Content-Type':'application/json','X-Token':T};
 const post = async (p,b) => {
   try{
@@ -2462,7 +2468,6 @@ function pintarLive(d){
   liveActivo = !!d.active;
   $('live-screen').classList.toggle('abierto', liveActivo);
   $('live-screen').setAttribute('aria-hidden', String(!liveActivo));
-  if(liveActivo) $('portada').classList.add('fuera');
   $('live-provider').textContent =
     `${d.provider || 'Proveedor no verificado'} · ${d.mode || 'LIVE nativo'}` +
     (d.model ? ` · ${d.model}` : '');
@@ -2711,7 +2716,11 @@ const manejadores = {
     else if(d.valor === 'escuchando') $('chat-input-hint').textContent = 'Enter para enviar · Shift + Enter para una nueva línea';
   },
   msg: d => {
+    if(d.chat_id && d.chat_id !== chatActualId) return;
     addMsg(d.rol, d.texto, d.voz, d.solicitud_id, d.error);
+    if(d.chat_id) cargarChatsHud().catch(error => {
+      $('chats-status').textContent = error.message;
+    });
     if(liveActivo){
       if(d.rol === 'usuario'){
         $('live-user').textContent = d.texto;
@@ -2755,11 +2764,11 @@ const manejadores = {
     hist.push(d.cpu); if(hist.length > 50) hist.shift(); sparkline();
   },
   spotify: d => { sp = {...d, t0: performance.now()}; pintarSpotify(); },
-  info: d => { pintarInfo(d); $('portada').classList.add('fuera'); },
+  info: d => { pintarInfo(d); },
   ajustes: () => abrirAjustes(),
   pantalla: d => { pintarPantalla(!!d.on, false); sub('vision', d.on ? 'ok' : '', d.on ? 'habilitada' : 'desactivada'); },
-  confirmar: d => { sonidoEvento('notificacion'); $('modal-txt').textContent = d.texto; $('modal').style.display = 'grid'; },
-  confirmar_fin: () => { $('modal').style.display = 'none'; },
+  confirmar: d => { confirmacionActualId = d.confirmacion_id; sonidoEvento('notificacion'); $('modal-txt').textContent = d.texto; $('modal').style.display = 'grid'; },
+  confirmar_fin: d => { if(!d.confirmacion_id || confirmacionActualId === d.confirmacion_id) confirmacionActualId = null; $('modal').style.display = 'none'; },
   detencion: d => {
     $('btn-detener').disabled = !!d.activa;
     $('btn-detener').title = d.activa ? 'Deteniendo automatización...' : 'Detener automatización';
@@ -2968,7 +2977,7 @@ async function enviarTexto(texto, solicitudId){
     const r = await fetch('/say?t=' + encodeURIComponent(T), {
       method:'POST',
       headers:H,
-      body:JSON.stringify({texto, solicitud_id:solicitudId}),
+      body:JSON.stringify({texto, solicitud_id:solicitudId, chat_id:chatActualId}),
       signal:controlador.signal
     });
     if(r.status === 403){
@@ -3025,17 +3034,20 @@ $('chat-form').onsubmit = async evento => {
   boton.disabled = true;
   boton.textContent = 'Enviando…';
   $('chat-input-hint').textContent = adjuntaArchivos ? 'Validando y extrayendo archivos localmente…' : 'Enviando al Core de JARVIS…';
+  const solicitudId = crearIdSolicitud();
   try{
     const r = await fetch((adjuntaArchivos ? '/upload' : '/say') + '?t=' + encodeURIComponent(T), {
       method:'POST', headers:H, body:JSON.stringify(adjuntaArchivos
         ? {
             pregunta:texto,
+            chat_id:chatActualId,
+            solicitud_id:solicitudId,
             archivos:await Promise.all(adjuntosPendientes.map(async adjunto => ({
               nombre:adjunto.file.name,
               contenido_b64:await archivoEnBase64(adjunto.file)
             })))
           }
-        : {texto})
+        : {texto, chat_id:chatActualId})
     });
     if(r.status === 403){
       throw new Error('La sesión del HUD no es válida. Cerrá esta ventana y abrí JARVIS desde run.vbs.');
@@ -3066,8 +3078,8 @@ $('chat-input').onkeydown = evento => {
     $('chat-form').requestSubmit();
   }
 };
-$('si').onclick = () => { post('/confirm', {ok:true}); $('modal').style.display = 'none'; };
-$('no').onclick = () => { post('/confirm', {ok:false}); $('modal').style.display = 'none'; };
+$('si').onclick = () => { post('/confirm', {ok:true, confirmacion_id:confirmacionActualId}); $('modal').style.display = 'none'; };
+$('no').onclick = () => { post('/confirm', {ok:false, confirmacion_id:confirmacionActualId}); $('modal').style.display = 'none'; };
 document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => post('/spotify', {accion: b.dataset.sp}));
 
 $('btn-ajustes').onclick = () => abrirAjustes();
@@ -3095,9 +3107,7 @@ $('btn-detener').onclick = async () => {
 };
 $('btn-salir').onclick = () => { if(confirm('¿Cerrar ' + NOMBRE + '?')) post('/accion', {nombre:'salir'}); };
 
-$('ini-voz').onclick = () => { $('ini-aviso').textContent = 'Solicitando acceso al micrófono…'; post('/accion', {nombre:'live_start'}); };
-$('ini-texto').onclick = () => { $('portada').classList.add('fuera'); $('chat-input').focus(); };
-$('ini-ajustes').onclick = () => abrirAjustes();
+
 
 /* Navigation Sidebar Clicks */
 function seleccionarNavegacion(id){
@@ -3115,6 +3125,16 @@ $('nav-inicio').onclick = () => {
 $('nav-chat').onclick = () => {
   seleccionarNavegacion('nav-chat');
   $('chat-input').focus();
+};
+$('nav-chats').onclick = () => {
+  seleccionarNavegacion('nav-chats');
+  $('chats-modal').classList.add('abierto');
+  $('chats-search').focus();
+  cargarChatsHud();
+};
+$('chats-close').onclick = () => {
+  $('chats-modal').classList.remove('abierto');
+  seleccionarNavegacion('nav-chat');
 };
 const paginasConfiguracionPorNav = {
   'nav-personalizacion':'personalizacion',
@@ -3351,6 +3371,7 @@ async function abrirAjustes(pagina='general'){
     $('cfg-general-voice').textContent = d.proveedor_tts || 'No configurado';
     $('cfg-general-voice-detail').textContent =
       `Idioma ${d.idioma || 'es'} · JARVIS reintenta el micrófono si se interrumpe.`;
+    $('cfg-nombre-usuario').value = d.nombre_usuario || '';
     actualizarCatalogoConexiones(d.integraciones);
     actualizarMotor(d.motor);
 
@@ -3409,8 +3430,7 @@ async function abrirAjustes(pagina='general'){
       }
     }
 
-    $('cfg-modelo-whisper').value = d.modelo_whisper || 'small';
-    $('cfg-idioma').value = d.idioma || 'es';
+    $('cfg-sherpa-model-dir').value = d.sherpa_model_dir || '';
     $('cfg-volumen-voz').value = d.volumen_voz ?? 100;
     $('cfg-velocidad-voz').value = d.velocidad_voz ?? 100;
     $('cfg-volumen-efectos').value = d.volumen_efectos ?? 45;
@@ -3467,6 +3487,7 @@ $('cfg-spotify-dashboard').onclick = () => window.open('https://developer.spotif
 
 function configuracionFormulario(){
   return {
+    nombre_usuario:$('cfg-nombre-usuario').value,
     microfono:$('cfg-microfono').value,
     microfono_sensibilidad:Number($('cfg-sensibilidad-microfono').value),
     salida:$('cfg-salida').value,
@@ -3498,8 +3519,7 @@ function configuracionFormulario(){
     estrategia_ensemble:$('cfg-estrategia-ensemble').value,
     inicio_automatico:$('cfg-inicio-automatico').checked,
     proveedor_ia_alternativo:$('cfg-ai-fallback').value,
-    modelo_whisper:$('cfg-modelo-whisper').value,
-    idioma:$('cfg-idioma').value,
+    sherpa_model_dir:$('cfg-sherpa-model-dir').value,
     volumen_voz:Number($('cfg-volumen-voz').value),
     velocidad_voz:Number($('cfg-velocidad-voz').value),
     volumen_efectos:Number($('cfg-volumen-efectos').value),
@@ -3720,8 +3740,102 @@ setEstado('espera', 'Esperando órdenes…');
 /* ---------- Módulos Avanzados HUD (Memoria, Skills, Google, Automatizaciones, Diagnóstico) ---------- */
 async function apiGet(ruta){
   const r = await fetch(ruta, {headers:{'X-Token':T}});
-  return r.json();
+  const d = await r.json();
+  if(!r.ok || d.ok === false) throw new Error(d.error || `Error HTTP ${r.status}`);
+  return d;
 }
+let chatActualId = '';
+async function cargarChatsHud(){
+  const q = encodeURIComponent($('chats-search').value || '');
+  const d = await apiGet(`/api/chats?q=${q}`);
+  const lista = $('chats-list');
+  lista.replaceChildren();
+  if(!d.chats.length){
+    const vacio = document.createElement('li');
+    vacio.className = 'hint';
+    vacio.textContent = 'No hay conversaciones con ese criterio.';
+    lista.append(vacio);
+    return;
+  }
+  for(const chat of d.chats){
+    const li = document.createElement('li');
+    li.className = 'chat-item';
+    const principal = document.createElement('div');
+    principal.className = 'chat-item-main';
+    const titulo = document.createElement('strong');
+    titulo.className = 'chat-item-title';
+    titulo.textContent = chat.titulo;
+    const fecha = document.createElement('small');
+    fecha.className = 'chat-item-date';
+    fecha.textContent = `Última actividad: ${new Date(chat.updated_at).toLocaleString()}`;
+    principal.append(titulo, fecha);
+    const acciones = document.createElement('div');
+    acciones.className = 'chat-item-actions';
+    const abrir = document.createElement('button');
+    abrir.type = 'button';
+    abrir.textContent = 'Abrir';
+    abrir.onclick = async () => {
+      const resultado = await post('/api/chats', {action:'open', id:chat.id});
+      if(resultado) mostrarChat(resultado.chat);
+    };
+    const renombrar = document.createElement('button');
+    renombrar.type = 'button';
+    renombrar.textContent = 'Título';
+    renombrar.onclick = async () => {
+      const nuevo = prompt('Nuevo título del chat:', chat.titulo);
+      if(nuevo === null) return;
+      const resultado = await post('/api/chats', {action:'rename', id:chat.id, titulo:nuevo});
+      if(resultado) cargarChatsHud();
+    };
+    const eliminar = document.createElement('button');
+    eliminar.type = 'button';
+    eliminar.className = 'peligro';
+    eliminar.textContent = 'Eliminar';
+    eliminar.onclick = async () => {
+      if(!confirm(`¿Eliminar permanentemente «${chat.titulo}» y sus mensajes?`)) return;
+      const resultado = await post('/api/chats', {action:'delete', id:chat.id});
+      if(resultado){
+        if(chat.id === chatActualId){
+          const siguientes = await apiGet('/api/chats');
+          if(siguientes.chats.length){
+            const abierto = await post('/api/chats', {action:'open', id:siguientes.chats[0].id});
+            if(abierto) mostrarChat(abierto.chat);
+          }else{
+            const nuevo = await post('/api/chats', {action:'create'});
+            if(nuevo) mostrarChat(nuevo.chat);
+          }
+        }
+        cargarChatsHud();
+      }
+    };
+    acciones.append(abrir, renombrar, eliminar);
+    li.append(principal, acciones);
+    lista.append(li);
+  }
+}
+function mostrarChat(chat){
+  chatActualId = chat.id;
+  localStorage.setItem('jarvis-chat-id', chatActualId);
+  $('log').replaceChildren();
+  for(const mensaje of chat.mensajes || []){
+    addMsg(mensaje.rol === 'user' ? 'usuario' : 'jarvis', mensaje.contenido, false);
+  }
+  $('chats-modal').classList.remove('abierto');
+  seleccionarNavegacion('nav-chat');
+  $('chat-input-hint').textContent = `Conversación abierta · ${chat.titulo}`;
+  $('chat-input').focus();
+}
+$('chat-new').onclick = async () => {
+  const nuevo = await post('/api/chats', {action:'create'});
+  if(nuevo){ mostrarChat(nuevo.chat); cargarChatsHud(); }
+};
+$('chats-search').oninput = () => {
+  clearTimeout(window._temporizadorBusquedaChats);
+  window._temporizadorBusquedaChats = setTimeout(cargarChatsHud, 180);
+};
+$('chats-close').onkeydown = evento => {
+  if(evento.key === 'Escape') $('chats-modal').classList.remove('abierto');
+};
 async function cargarMemoriaHud(){
   const cat = encodeURIComponent($('mem-filtro-cat')?.value || '');
   const q = encodeURIComponent($('mem-buscar')?.value || '');
@@ -3743,10 +3857,27 @@ async function cargarMemoriaHud(){
     const btn = document.createElement('button');
     btn.type = 'button'; btn.textContent = 'Eliminar';
     btn.onclick = async () => {
+      if(!confirm(`¿Eliminar permanentemente el recuerdo «${item.titulo || item.contenido}»?`)) return;
       await post('/api/memory', {action:'delete', id:item.id});
       cargarMemoriaHud();
     };
-    li.append(span, btn);
+    const editar = document.createElement('button');
+    editar.type = 'button'; editar.textContent = 'Modificar';
+    editar.onclick = async () => {
+      const titulo = prompt('Título del recuerdo:', item.titulo || '');
+      if(titulo === null) return;
+      const contenido = prompt('Contenido del recuerdo:', item.contenido);
+      if(contenido === null) return;
+      const actualizado = await post('/api/memory', {
+        action:'update', id:item.id, titulo, contenido
+      });
+      if(actualizado) cargarMemoriaHud();
+    };
+    const acciones = document.createElement('span');
+    acciones.style.display = 'flex';
+    acciones.style.gap = '6px';
+    acciones.append(editar, btn);
+    li.append(span, acciones);
     lista.append(li);
   }
 }
@@ -3872,6 +4003,27 @@ if($('btn-run-diagnostics')) $('btn-run-diagnostics').onclick = async () => {
   const d = await r.json();
   $('diagnostics-output').textContent = (d.ok ? '[OK]\n' : '[ERROR]\n') + (d.output || d.error || '');
 };
+
+async function inicializarChatsHud(){
+  try{
+    const resultado = await apiGet('/api/chats');
+    let chat = resultado.chats.find(item => item.id === resultado.active_chat_id);
+    if(!chat && resultado.chats.length) chat = resultado.chats[0];
+    if(!chat){
+      const nuevo = await post('/api/chats', {action:'create'});
+      if(!nuevo) return;
+      chat = nuevo.chat;
+    }else{
+      const abierto = await post('/api/chats', {action:'open', id:chat.id});
+      if(!abierto) return;
+      chat = abierto.chat;
+    }
+    mostrarChat(chat);
+  }catch(error){
+    $('chats-status').textContent = `No pude cargar los chats: ${error.message}`;
+  }
+}
+inicializarChatsHud();
 
 </script>
 </body>

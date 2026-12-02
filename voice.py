@@ -8,6 +8,7 @@ import unicodedata
 import wave
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
 import config
 
@@ -115,13 +116,13 @@ def cambiar_modo_silencio(texto):
     return None
 
 
-def _ajustar_nivel_audio(audio):
-    """Amplifica habla tenue sin permitir que el aumento exceda 8x."""
+def _ganancia_audio(audio):
+    """Calcula una ganancia constante para elevar habla tenue sin exceder 8x."""
     import numpy as np
 
     audio = np.asarray(audio, dtype=np.float32)
     if not audio.size:
-        return audio
+        return 1.0
     bloque = max(1, SR // 50)
     niveles = [
         float(np.sqrt(np.mean(audio[inicio:inicio + bloque] ** 2)))
@@ -130,9 +131,16 @@ def _ajustar_nivel_audio(audio):
     ]
     nivel_referencia = float(np.percentile(niveles, 90)) if niveles else 0
     if nivel_referencia <= 0:
-        return audio
-    ganancia = min(8.0, max(1.0, 0.06 / nivel_referencia))
-    return np.clip(audio * ganancia, -1.0, 1.0)
+        return 1.0
+    return min(8.0, max(1.0, 0.06 / nivel_referencia))
+
+
+def _ajustar_nivel_audio(audio):
+    """Amplifica habla tenue sin permitir que el aumento exceda 8x."""
+    import numpy as np
+
+    audio = np.asarray(audio, dtype=np.float32)
+    return np.clip(audio * _ganancia_audio(audio), -1.0, 1.0)
 
 
 def hablar(
@@ -563,7 +571,7 @@ def probar_microfono(dispositivo=None):
 
 
 def probar_reconocimiento(dispositivo=None):
-    """Escucha una frase y devuelve lo que reconoce Whisper."""
+    """Escucha una frase y devuelve lo que reconoce sherpa-onnx."""
     oido = Oido(dispositivo=dispositivo)
     print("Hablá durante ocho segundos; voy a transcribir la grabación completa.")
     audio = oido.grabar_ventana(segundos=8)
@@ -576,9 +584,9 @@ def probar_reconocimiento(dispositivo=None):
         )
     texto = oido.transcribir(audio)
     return (
-        f"Whisper reconoció: «{texto}»"
+        f"sherpa-onnx reconoció: «{texto}»"
         if texto
-        else f"Se capturó señal (RMS {nivel:.6f}), pero Whisper no reconoció palabras."
+        else f"Se capturó señal (RMS {nivel:.6f}), pero sherpa-onnx no reconoció palabras."
     )
 
 
@@ -586,7 +594,6 @@ class Oido:
     def __init__(self, dispositivo=None):
         import numpy as np
         import sounddevice as sd
-        from faster_whisper import WhisperModel
 
         self.np, self.sd = np, sd
         self.pausar_escucha = threading.Event()
@@ -594,11 +601,19 @@ class Oido:
         self.bloqueo_audio = threading.Lock()
         self.dispositivo = self._elegir_microfono(dispositivo)
         info = self.sd.query_devices(self.dispositivo)
-        print(f"Micrófono: {info['name']} (dispositivo {self.dispositivo})")
         self.frecuencia = int(info["default_samplerate"])
-        print(f"Frecuencia de captura: {self.frecuencia} Hz (se convierte a {SR} Hz para Whisper)")
-        print("Cargando modelo de voz (la primera vez descarga unos cientos de MB)...")
-        self.modelo = WhisperModel(config.WHISPER_MODELO, device="auto", compute_type="int8")
+        self.ultima_transcripcion_id = None
+        hostapi = self.sd.query_hostapis(info["hostapi"])["name"]
+        print(
+            f"[audio] Micrófono seleccionado: {info['name']} "
+            f"(dispositivo {self.dispositivo}, {hostapi}, {self.frecuencia} Hz; "
+            f"sherpa-onnx recibe {SR} Hz)"
+        )
+        from sherpa_stt import SherpaStreamingRecognizer
+
+        self.reconocedor = SherpaStreamingRecognizer()
+        self._audio_transcripcion_stream = None
+        self._texto_transcripcion_stream = ""
         self.ruido_ambiente = 0.00025
         self.umbral = 0.00008
         self.calibrar()
@@ -680,27 +695,6 @@ class Oido:
             if predeterminado is None:
                 raise RuntimeError("Windows no detecta ningún dispositivo de entrada de audio.")
             dispositivo_base = (predeterminado, dispositivos[predeterminado])
-            nombre_predeterminado = dispositivo_base[1]["name"].casefold()
-            parece_auricular_controlador = (
-                "controller" in nombre_predeterminado
-                or "auriculares co" in nombre_predeterminado
-            )
-            if parece_auricular_controlador:
-                headset = next(
-                    (
-                        (indice, dispositivo)
-                        for indice, dispositivo in enumerate(dispositivos)
-                        if dispositivo["max_input_channels"]
-                        and (
-                            "headset" in dispositivo["name"].casefold()
-                            or "h510" in dispositivo["name"].casefold()
-                        )
-                        and "controller" not in dispositivo["name"].casefold()
-                    ),
-                    None,
-                )
-                if headset is not None:
-                    dispositivo_base = headset
 
         assert dispositivo_base is not None
         indice_base, dispositivo_base_info = dispositivo_base
@@ -729,6 +723,7 @@ class Oido:
             return [indice_base]
         coincidencias.sort(
             key=lambda par: (
+                par[0] != indice_base,
                 preferencia_api.get(
                     apis[par[1]["hostapi"]]["name"].casefold(), 4
                 ),
@@ -761,13 +756,19 @@ class Oido:
                     blocksize=max(1, frecuencia // 10),
                     device=dispositivo,
                 ) as stream:
-                    bloques = [
-                        stream.read(max(1, frecuencia // 10))[0]
-                        for _ in range(10)
-                    ]
+                    bloques = []
+                    desbordamientos = 0
+                    for _ in range(10):
+                        bloque, desbordado = stream.read(max(1, frecuencia // 10))
+                        bloques.append(bloque)
+                        desbordamientos += bool(desbordado)
                 audio = self.np.concatenate(bloques)
             except Exception as error:
                 errores.append(f"{info['name']} ({dispositivo}): {error}")
+                print(
+                    f"[audio] No pude abrir {info['name']} "
+                    f"(dispositivo {dispositivo}): {error}"
+                )
                 continue
             self.dispositivo = dispositivo
             self.frecuencia = frecuencia
@@ -782,9 +783,13 @@ class Oido:
         self.umbral = _calcular_umbral_voz(
             ruido, config.MICROFONO_SENSIBILIDAD
         )
+        hostapi = self.sd.query_hostapis(
+            self.sd.query_devices(self.dispositivo)["hostapi"]
+        )["name"]
         print(
-            f"Nivel ambiente: {ruido:.5f}; umbral de voz: {self.umbral:.5f} "
-            "(sensibilidad aumentada)"
+            f"[audio] Captura activa en dispositivo {self.dispositivo} "
+            f"({hostapi}, {self.frecuencia} Hz); nivel ambiente RMS={ruido:.6f}, "
+            f"umbral VAD={self.umbral:.6f}; bloques perdidos={desbordamientos}"
         )
 
     def grabar_ventana(self, segundos=8):
@@ -818,8 +823,18 @@ class Oido:
         np = self.np
         bloque = max(1, int(self.frecuencia * 0.1))
         pre, buf = [], []
+        stream = None
         hablando, silencio, actividad = False, 0, 0
+        ganancia = 1.0
+        nivel_maximo = 0.0
+        desbordamientos = 0
         inicio = time.time()
+        ultimo_log_nivel = time.monotonic()
+        nivel_maximo_ventana = 0.0
+        print(
+            f"[audio] Capturando desde el dispositivo {self.dispositivo} "
+            f"a {self.frecuencia} Hz."
+        )
         with self.sd.InputStream(
             samplerate=self.frecuencia,
             channels=1,
@@ -828,10 +843,20 @@ class Oido:
             device=self.dispositivo,
         ) as s:
             while True:
-                datos, _ = s.read(bloque)
+                datos, desbordado = s.read(bloque)
+                desbordamientos += bool(desbordado)
                 if self.pausar_escucha.is_set():
                     break
                 nivel = float(np.sqrt(np.mean(datos**2)))
+                nivel_maximo = max(nivel_maximo, nivel)
+                nivel_maximo_ventana = max(nivel_maximo_ventana, nivel)
+                if time.monotonic() - ultimo_log_nivel >= 5:
+                    print(
+                        f"[audio] Micrófono activo; pico RMS de entrada en 5 s="
+                        f"{nivel_maximo_ventana:.6f}, umbral VAD={self.umbral:.6f}."
+                    )
+                    nivel_maximo_ventana = 0.0
+                    ultimo_log_nivel = time.monotonic()
                 if not hablando:
                     self.ruido_ambiente = (
                         self.ruido_ambiente * 0.99 + nivel * 0.01
@@ -849,11 +874,24 @@ class Oido:
                             continue
                         buf = list(pre)
                         hablando = True
+                        ganancia = _ganancia_audio(
+                            np.concatenate(buf).reshape(-1)
+                        )
+                        print(
+                            f"[audio] Voz detectada: RMS={nivel:.6f}, "
+                            f"umbral={self.umbral:.6f}, "
+                            f"ganancia STT={ganancia:.2f}x."
+                        )
+                        stream = self.reconocedor.create_stream()
+                        for previo in buf:
+                            self._aceptar_bloque(stream, previo, ganancia)
                     else:
                         buf.append(datos)
+                        self._aceptar_bloque(stream, datos, ganancia)
                     silencio = 0
                 elif hablando:
                     buf.append(datos)
+                    self._aceptar_bloque(stream, datos, ganancia)
                     silencio += 1
                     if silencio >= 8:  # 0,8 s de silencio = fin de frase
                         break
@@ -876,25 +914,61 @@ class Oido:
                 np.arange(len(audio)),
                 audio,
             ).astype(np.float32)
-        return _ajustar_nivel_audio(audio)
+        rms = float(np.sqrt(np.mean(audio**2))) if audio.size else 0.0
+        duracion = len(audio) / SR
+        if desbordamientos:
+            print(f"[audio] Se perdieron {desbordamientos} bloques durante la captura.")
+        print(
+            f"[audio] Frase capturada: {duracion:.2f} s, RMS={rms:.6f}, "
+            f"pico={float(np.max(np.abs(audio))):.6f}, "
+            f"pico de entrada={nivel_maximo:.6f}."
+        )
+        audio = _ajustar_nivel_audio(audio)
+        if stream is not None:
+            self._audio_transcripcion_stream = audio
+            self._texto_transcripcion_stream = self.reconocedor.finish_stream(stream)
+        return audio
 
     def transcribir(self, audio):
         if audio is None:
+            print("[sherpa] No se inició STT: no se capturó una frase.")
             return ""
-        audio = _ajustar_nivel_audio(audio)
-        segmentos, _ = self.modelo.transcribe(
-            audio,
-            language=config.IDIOMA,
-            beam_size=1,
-            vad_filter=True,
-            vad_parameters={
-                "threshold": 0.35,
-                "min_speech_duration_ms": 100,
-                "min_silence_duration_ms": 350,
-                "speech_pad_ms": 300,
-            },
-        )
-        return " ".join(s.text.strip() for s in segmentos).strip()
+        self.ultima_transcripcion_id = uuid4().hex
+        if audio is self._audio_transcripcion_stream:
+            self._audio_transcripcion_stream = None
+            texto = self._texto_transcripcion_stream
+            self._texto_transcripcion_stream = ""
+        else:
+            stream = self.reconocedor.create_stream()
+            self._aceptar_bloque(stream, audio)
+            texto = self.reconocedor.finish_stream(stream)
+        if texto:
+            print(f"[sherpa] Transcripción recibida ({len(texto)} caracteres).")
+        else:
+            print("[sherpa] El modelo no reconoció texto en la frase capturada.")
+        return texto
+
+    def cerrar(self):
+        self.pausar_escucha.set()
+        self._audio_transcripcion_stream = None
+        self._texto_transcripcion_stream = ""
+        if self.reconocedor is not None:
+            self.reconocedor.close()
+            self.reconocedor = None
+
+    def _aceptar_bloque(self, stream, audio, ganancia=1.0):
+        np = self.np
+        audio = np.asarray(audio, dtype=np.float32).reshape(-1)
+        if self.frecuencia != SR:
+            cantidad = max(1, round(len(audio) * SR / self.frecuencia))
+            audio = np.interp(
+                np.linspace(0, len(audio) - 1, cantidad),
+                np.arange(len(audio)),
+                audio,
+            ).astype(np.float32)
+        if ganancia != 1.0:
+            audio = np.clip(audio * ganancia, -1.0, 1.0)
+        self.reconocedor.accept_audio(stream, audio)
 
     def reproducir_interrumpible(self, audio, samplerate, dispositivo_salida):
         """Reproduce la respuesta y la corta si detecta voz del usuario."""
@@ -974,7 +1048,7 @@ class Oido:
             while self.pausar_escucha.is_set():
                 time.sleep(0.05)
             with self.bloqueo_audio:
-                audio = self.grabar_frase(espera_max=1)
+                audio = self.grabar_frase()
                 if self.pausar_escucha.is_set():
                     continue
                 texto = self.transcribir(audio)
@@ -996,7 +1070,7 @@ class Oido:
             with self.bloqueo_audio:
                 if self.pausar_escucha.is_set():
                     continue
-                audio = self.grabar_frase(espera_max=1)
+                audio = self.grabar_frase()
                 if self.pausar_escucha.is_set():
                     continue
                 texto = self.transcribir(audio)

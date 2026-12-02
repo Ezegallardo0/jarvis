@@ -82,6 +82,11 @@ def _obtener_clave(proveedor):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--probar-microfono", action="store_true", help="medir el nivel de entrada del micrófono")
+    ap.add_argument(
+        "--probar-reconocimiento",
+        action="store_true",
+        help="probar la transcripción local con sherpa-onnx",
+    )
     ap.add_argument("--microfono", type=int, help="índice del dispositivo de entrada de audio")
     ap.add_argument("--salida-audio", type=int, help="índice del dispositivo de salida de audio")
     args = ap.parse_args()
@@ -91,6 +96,9 @@ def main():
         config.AUDIO_SALIDA = args.salida_audio
     if args.probar_microfono:
         voice.probar_microfono()
+        return
+    if args.probar_reconocimiento:
+        print(voice.probar_reconocimiento(args.microfono))
         return
     config.CARPETA_DATOS.mkdir(parents=True, exist_ok=True)
     config.NOMBRE_USUARIO = _obtener_nombre_usuario()
@@ -110,7 +118,10 @@ def main():
         oido = voice.Oido()
     except Exception as error:
         print(f"No pude iniciar el micrófono/reconocimiento: {error}")
-        print("Revisá el micrófono y sus permisos de Windows antes de iniciar Jarvis.")
+        print(
+            "Revisá el error anterior: puede faltar el modelo sherpa-onnx o "
+            "haber un problema con el dispositivo/permisos del micrófono."
+        )
         sys.exit(1)
 
     clave_elevenlabs = _obtener_clave("elevenlabs")
@@ -179,6 +190,8 @@ def main():
                 break
     except KeyboardInterrupt:
         print("\nChau.")
+    finally:
+        oido.cerrar()
 
 
 if __name__ == "__main__":

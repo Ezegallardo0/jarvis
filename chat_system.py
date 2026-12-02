@@ -1,0 +1,290 @@
+"""Persistencia local de conversaciones de JARVIS, separada de la memoria personal."""
+from __future__ import annotations
+
+import contextlib
+import datetime
+import sqlite3
+import threading
+import uuid
+from pathlib import Path
+from typing import Any
+
+import config
+
+
+def _ahora_iso() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
+
+
+class ChatStore:
+    """Almacén SQLite thread-safe para chats y mensajes."""
+
+    def __init__(self, db_path: str | Path | None = None):
+        self.db_path = Path(db_path) if db_path else config.CARPETA_DATOS / "chats.db"
+        self._lock = threading.RLock()
+        self._inicializado = False
+
+    @contextlib.contextmanager
+    def _conectar(self):
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        conn = sqlite3.connect(str(self.db_path), timeout=10.0)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA foreign_keys=ON")
+            conn.execute("PRAGMA journal_mode=WAL")
+            yield conn
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def inicializar(self) -> None:
+        with self._lock:
+            if self._inicializado and self.db_path.exists():
+                return
+            with self._conectar() as conn:
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS conversaciones (
+                        id TEXT PRIMARY KEY,
+                        titulo TEXT NOT NULL,
+                        created_at TEXT NOT NULL,
+                        updated_at TEXT NOT NULL,
+                        resumen TEXT NOT NULL DEFAULT '',
+                        resumen_hasta INTEGER
+                    )
+                    """
+                )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS mensajes (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        conversacion_id TEXT NOT NULL REFERENCES conversaciones(id)
+                            ON DELETE CASCADE,
+                        rol TEXT NOT NULL CHECK (rol IN ('user', 'assistant')),
+                        contenido TEXT NOT NULL,
+                        created_at TEXT NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_mensajes_conversacion "
+                    "ON mensajes(conversacion_id, id)"
+                )
+            self._inicializado = True
+
+    @staticmethod
+    def _conversacion(row: sqlite3.Row | None) -> dict[str, Any] | None:
+        if row is None:
+            return None
+        return {
+            "id": row["id"],
+            "titulo": row["titulo"],
+            "created_at": row["created_at"],
+            "updated_at": row["updated_at"],
+            "resumen": row["resumen"],
+        }
+
+    def crear(self, titulo: str = "Nuevo chat") -> dict[str, Any]:
+        self.inicializar()
+        titulo = str(titulo or "Nuevo chat").strip()
+        if not titulo or len(titulo) > 120:
+            raise ValueError("El título debe tener entre 1 y 120 caracteres.")
+        ahora = _ahora_iso()
+        chat_id = str(uuid.uuid4())
+        with self._lock, self._conectar() as conn:
+            conn.execute(
+                "INSERT INTO conversaciones (id, titulo, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?)",
+                (chat_id, titulo, ahora, ahora),
+            )
+            row = conn.execute(
+                "SELECT * FROM conversaciones WHERE id = ?", (chat_id,)
+            ).fetchone()
+        return self._conversacion(row)
+
+    def listar(self, consulta: str = "", limite: int = 100) -> list[dict[str, Any]]:
+        self.inicializar()
+        consulta = str(consulta or "").strip()
+        with self._lock, self._conectar() as conn:
+            if consulta:
+                patron = f"%{consulta}%"
+                rows = conn.execute(
+                    """
+                    SELECT DISTINCT c.* FROM conversaciones c
+                    LEFT JOIN mensajes m ON m.conversacion_id = c.id
+                    WHERE c.titulo LIKE ? OR m.contenido LIKE ?
+                    ORDER BY c.updated_at DESC LIMIT ?
+                    """,
+                    (patron, patron, max(1, int(limite))),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT * FROM conversaciones ORDER BY updated_at DESC LIMIT ?",
+                    (max(1, int(limite)),),
+                ).fetchall()
+        return [self._conversacion(row) for row in rows]
+
+    def obtener(self, chat_id: str) -> dict[str, Any] | None:
+        self.inicializar()
+        with self._lock, self._conectar() as conn:
+            row = conn.execute(
+                "SELECT * FROM conversaciones WHERE id = ?", (str(chat_id),)
+            ).fetchone()
+            conversacion = self._conversacion(row)
+            if conversacion is None:
+                return None
+            conversacion["mensajes"] = [
+                dict(mensaje)
+                for mensaje in conn.execute(
+                    "SELECT id, rol, contenido, created_at FROM mensajes "
+                    "WHERE conversacion_id = ? ORDER BY id",
+                    (str(chat_id),),
+                ).fetchall()
+            ]
+            return conversacion
+
+    def agregar_mensaje(
+        self, chat_id: str, rol: str, contenido: str
+    ) -> dict[str, Any]:
+        self.inicializar()
+        rol = str(rol or "").strip()
+        contenido = str(contenido or "").strip()
+        if rol not in ("user", "assistant"):
+            raise ValueError("El rol debe ser 'user' o 'assistant'.")
+        if not contenido:
+            raise ValueError("El mensaje no puede estar vacío.")
+        ahora = _ahora_iso()
+        with self._lock, self._conectar() as conn:
+            existe = conn.execute(
+                "SELECT titulo FROM conversaciones WHERE id = ?", (str(chat_id),)
+            ).fetchone()
+            if existe is None:
+                raise ValueError("La conversación no existe.")
+            cur = conn.execute(
+                "INSERT INTO mensajes (conversacion_id, rol, contenido, created_at) "
+                "VALUES (?, ?, ?, ?)",
+                (str(chat_id), rol, contenido, ahora),
+            )
+            titulo = existe["titulo"]
+            if rol == "user" and titulo == "Nuevo chat":
+                titulo = contenido[:57].strip()
+                if len(contenido) > 57:
+                    titulo += "..."
+            conn.execute(
+                "UPDATE conversaciones SET titulo = ?, updated_at = ? WHERE id = ?",
+                (titulo, ahora, str(chat_id)),
+            )
+            mensaje_id = cur.lastrowid
+            row = conn.execute(
+                "SELECT id, rol, contenido, created_at FROM mensajes WHERE id = ?",
+                (mensaje_id,),
+            ).fetchone()
+        return dict(row)
+
+    def renombrar(self, chat_id: str, titulo: str) -> dict[str, Any] | None:
+        self.inicializar()
+        titulo = str(titulo or "").strip()
+        if not titulo or len(titulo) > 120:
+            raise ValueError("El título debe tener entre 1 y 120 caracteres.")
+        with self._lock, self._conectar() as conn:
+            cur = conn.execute(
+                "UPDATE conversaciones SET titulo = ? WHERE id = ?",
+                (titulo, str(chat_id)),
+            )
+            row = (
+                conn.execute(
+                    "SELECT * FROM conversaciones WHERE id = ?", (str(chat_id),)
+                ).fetchone()
+                if cur.rowcount
+                else None
+            )
+        return self._conversacion(row)
+
+    def eliminar(self, chat_id: str) -> bool:
+        self.inicializar()
+        with self._lock, self._conectar() as conn:
+            cur = conn.execute(
+                "DELETE FROM conversaciones WHERE id = ?", (str(chat_id),)
+            )
+        return cur.rowcount > 0
+
+    def contexto(self, chat_id: str, limite_reciente: int = 16) -> dict[str, Any]:
+        self.inicializar()
+        with self._lock, self._conectar() as conn:
+            row = conn.execute(
+                "SELECT resumen, resumen_hasta FROM conversaciones WHERE id = ?",
+                (str(chat_id),),
+            ).fetchone()
+            if row is None:
+                raise ValueError("La conversación no existe.")
+            parametros: list[Any] = [str(chat_id)]
+            filtro = ""
+            if row["resumen_hasta"] is not None:
+                filtro = " AND id > ?"
+                parametros.append(row["resumen_hasta"])
+            parametros.append(max(1, int(limite_reciente)))
+            mensajes = conn.execute(
+                "SELECT rol, contenido FROM mensajes WHERE conversacion_id = ?"
+                f"{filtro} ORDER BY id DESC LIMIT ?",
+                parametros,
+            ).fetchall()
+        return {
+            "resumen": row["resumen"],
+            "mensajes": [
+                {"role": item["rol"], "content": item["contenido"]}
+                for item in reversed(mensajes)
+            ],
+        }
+
+    def resumen_pendiente(
+        self, chat_id: str, mantener_recientes: int = 16, minimo: int = 32
+    ) -> dict[str, Any] | None:
+        self.inicializar()
+        with self._lock, self._conectar() as conn:
+            row = conn.execute(
+                "SELECT resumen, resumen_hasta FROM conversaciones WHERE id = ?",
+                (str(chat_id),),
+            ).fetchone()
+            if row is None:
+                return None
+            filtro = "conversacion_id = ?"
+            parametros: list[Any] = [str(chat_id)]
+            if row["resumen_hasta"] is not None:
+                filtro += " AND id > ?"
+                parametros.append(row["resumen_hasta"])
+            cantidad = conn.execute(
+                f"SELECT COUNT(*) FROM mensajes WHERE {filtro}", parametros
+            ).fetchone()[0]
+            cantidad_a_resumir = cantidad - max(1, int(mantener_recientes))
+            if cantidad_a_resumir < max(1, int(minimo)):
+                return None
+            filas = conn.execute(
+                f"SELECT id, rol, contenido FROM mensajes WHERE {filtro} "
+                "ORDER BY id LIMIT ?",
+                (*parametros, cantidad_a_resumir),
+            ).fetchall()
+        if not filas:
+            return None
+        return {
+            "resumen_anterior": row["resumen"],
+            "mensajes": [
+                {"role": item["rol"], "content": item["contenido"]}
+                for item in filas
+            ],
+            "hasta": filas[-1]["id"],
+        }
+
+    def guardar_resumen(self, chat_id: str, resumen: str, hasta: int) -> bool:
+        self.inicializar()
+        resumen = str(resumen or "").strip()
+        if not resumen:
+            raise ValueError("El resumen no puede estar vacío.")
+        with self._lock, self._conectar() as conn:
+            cur = conn.execute(
+                "UPDATE conversaciones SET resumen = ?, resumen_hasta = ? WHERE id = ?",
+                (resumen, int(hasta), str(chat_id)),
+            )
+        return cur.rowcount > 0

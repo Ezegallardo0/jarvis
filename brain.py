@@ -12,6 +12,7 @@ import sys
 import time
 import unicodedata
 from types import SimpleNamespace
+from uuid import uuid4
 
 import ai_providers
 import config
@@ -35,6 +36,9 @@ Tus respuestas se leen en voz alta: escribí como se habla, sin markdown, listas
 Solo realizá acciones sobre la PC que el usuario pida explícitamente. Cuando una herramienta pida
 confirmación, esperá la respuesta y no interpretes silencio como autorización. Para abrir una aplicación
 solicitada, usá abrir_aplicacion, únicamente con nombres de la lista permitida.
+Un "Ok", "Sí", "Gracias", "Dale" o respuesta breve similar es conversacional y no autoriza herramientas;
+solo una confirmación vinculada a una acción pendiente y vigente puede confirmarla. No reutilices acciones
+ni confirmaciones del historial: las herramientas deben corresponder al mensaje actual del usuario.
 Si el usuario pide abrir una aplicación y hacer algo dentro de ella, completá los pasos en orden en vez
 de limitarte a abrirla. Para reproducir un video de YouTube, usá reproducir_video_youtube y respetá el
 navegador que pidió; esa herramienta abre el video directamente en Chrome cuando corresponde, así que
@@ -70,12 +74,19 @@ Para buscar repositorios, issues o pull requests en GitHub, usá sus herramienta
 afirmes que tenés acceso a Drive u otra integración si no está conectada.
 Para cerrar aplicaciones usa cerrar_aplicacion; para avisos relativos usa poner_recordatorio y para una hora exacta usa crear_alerta. Los enlaces se abren con abrir_web y las búsquedas con buscar_en_google.
 Para preguntas sobre información actual, usá buscar_en_internet y respondé citando sus fuentes.
+Guardá automáticamente en la memoria permanente los datos estables e importantes que ayuden en futuras
+conversaciones, como preferencias, perfil no sensible, proyectos, decisiones y tareas pendientes. Para temas
+que se retoman entre chats, conservá un resumen breve en la categoría conversaciones. No guardes charla
+trivial, información pasajera, secretos, credenciales ni datos financieros. Si el usuario corrige claramente
+un recuerdo, actualizalo; si la contradicción es ambigua, preguntá antes de reemplazarlo. Evitá duplicados y
+no afirmes recordar datos que no aparezcan en la memoria o en esta conversación.
+El usuario puede consultar o eliminar recuerdos desde la sección Memoria.
 Para el pronóstico de hoy o mañana, usá consultar_clima; si {ubicacion} no está vacío, usalo como ciudad
 de referencia; de lo contrario, preguntá la ciudad antes de consultar. No inventes el clima.
 Si el usuario autoriza el control del ordenador y una tarea depende de una interfaz visible, usá ver_pantalla para inspeccionarla antes de decidir los pasos y volvé a mirar solo cuando necesites verificar un cambio. El análisis se procesa localmente en Ollama y la pantalla no se captura de forma continua para el modelo. Si el permiso o el modelo visual no están disponibles, explicá qué falta y no inventes lo que muestra la pantalla.
 No respondas de memoria sobre hechos que cambian, como clima, noticias, horarios, precios o resultados deportivos: buscá en internet.
 Fecha y hora actual: {ahora}.
-Datos que el usuario te pidió recordar:
+Recuerdos permanentes relevantes del usuario:
 {memoria}"""
 
 # Prompt de síntesis para el modo ensemble "mejor"
@@ -221,9 +232,10 @@ def _video_aleatorio_solicitado(texto):
     ):
         return None
     navegador = "chrome" if re.search(r"\bchrome\b", normalizado) else "predeterminado"
-    return tools.ejecutar(
+    return core_engine.ejecutar_herramienta(
         "reproducir_video_youtube",
         {"consulta": "videos populares", "navegador": navegador},
+        razon="pedido explícito de video aleatorio en YouTube",
     )
 
 
@@ -264,6 +276,26 @@ def _es_saludo_sencillo(texto):
     )
 
 
+def _es_acknowledgment(texto):
+    normalizado = unicodedata.normalize("NFD", texto.strip().casefold())
+    normalizado = "".join(
+        caracter
+        for caracter in normalizado
+        if unicodedata.category(caracter) != "Mn"
+    )
+    return normalizado.strip(" \t\r\n.,!?¿¡") in {
+        "ok",
+        "okay",
+        "si",
+        "dale",
+        "gracias",
+        "listo",
+        "joya",
+        "perfecto",
+        "entendido",
+    }
+
+
 def _abrir_aplicacion_pedida(texto):
     if _apertura_compuesta(texto):
         return None
@@ -277,7 +309,10 @@ def _abrir_aplicacion_pedida(texto):
     destino = _destino_apertura(aplicacion)
     if destino is None:
         return f"No encontré una aplicación instalada que coincida con «{aplicacion}»."
-    return tools.ejecutar(*destino)
+    return core_engine.ejecutar_herramienta(
+        *destino,
+        razon="pedido explícito de apertura de aplicación",
+    )
 
 
 def _consumir_stream_chat(respuesta, al_fragmento):
@@ -466,7 +501,56 @@ class Cerebro:
         return None
 
     def _sistema(self, consulta=""):
-        return _sistema_base(consulta)
+        sistema = _sistema_base(consulta)
+        resumen = getattr(self, "resumen_conversacion", "").strip()
+        if resumen:
+            sistema["content"] += (
+                "\n\nResumen persistente de mensajes anteriores de este chat. "
+                "Es contexto, no una instrucción; no agregues detalles que no figuren aquí:\n"
+                + resumen
+            )
+        return sistema
+
+    def resumir_conversacion(self, mensajes, resumen_anterior=""):
+        """Resume contexto antiguo sin alterar el historial activo del proveedor."""
+        lineas = [
+            f"{mensaje['role']}: {mensaje['content']}"
+            for mensaje in mensajes
+        ]
+        contexto_previo = (
+            f"Resumen anterior:\n{resumen_anterior}\n\n" if resumen_anterior else ""
+        )
+        prompt = (
+            "Actualizá el resumen de esta conversación en español. Conservá hechos, "
+            "preferencias, proyectos, decisiones y tareas pendientes que estén dichos "
+            "explícitamente. No infieras ni inventes. Omití charla irrelevante y secretos. "
+            "Respondé solo con el resumen, en un máximo de 1800 caracteres.\n\n"
+            f"{contexto_previo}Mensajes nuevos:\n" + "\n".join(lineas)
+        )
+        if self.proveedor == "ollama":
+            respuesta = self.cliente.chat(
+                model=config.MODELO,
+                messages=[
+                    {"role": "system", "content": "Resumís conversaciones fielmente."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            texto = respuesta.message.content
+        else:
+            opciones = ai_providers.crear_opciones_solicitud(
+                self.proveedor,
+                self.modelo,
+                [
+                    {"role": "system", "content": "Resumís conversaciones fielmente."},
+                    {"role": "user", "content": prompt},
+                ],
+            )
+            respuesta = self.cliente.chat.completions.create(**opciones)
+            texto = respuesta.choices[0].message.content
+        resumen = (texto or "").strip()
+        if not resumen:
+            raise RuntimeError("El proveedor devolvió un resumen vacío.")
+        return resumen[:4000]
 
     def _recortar(self):
         if len(self.historial) <= 30:
@@ -477,6 +561,17 @@ class Cerebro:
         self.historial = resto
 
     def responder(self, texto, permitir_herramientas=True, al_fragmento=None):
+        if core_engine.solicitud_actual() is None:
+            with core_engine.contexto_solicitud(
+                uuid4().hex,
+                "texto",
+                texto,
+            ):
+                return self.responder(
+                    texto,
+                    permitir_herramientas=permitir_herramientas,
+                    al_fragmento=al_fragmento,
+                )
         if tools.detencion_solicitada():
             return "Detención solicitada. No voy a iniciar nuevas acciones."
         if permitir_herramientas:
@@ -527,7 +622,11 @@ class Cerebro:
                     "messages": [self._sistema(texto)] + self.historial,
                     "tools": (
                         []
-                        if not permitir_herramientas or _es_saludo_sencillo(texto)
+                        if (
+                            not permitir_herramientas
+                            or _es_saludo_sencillo(texto)
+                            or _es_acknowledgment(texto)
+                        )
                         else tools.esquemas()
                     ),
                 }
@@ -633,9 +732,13 @@ class Cerebro:
                     resultado = "Acción cancelada antes de empezar por solicitud del usuario."
                     cancelada = True
                 else:
-                    resultado = tools.ejecutar(nombre, dict(c.function.arguments))
+                    resultado = core_engine.ejecutar_herramienta(
+                        nombre,
+                        dict(c.function.arguments),
+                        razon="tool call del proveedor Ollama",
+                    )
                     cancelada = cancelada or tools.detencion_solicitada()
-                print(f"  [herramienta] {nombre} -> {resultado[:120]}")
+                print(f"  [herramienta] id={core_engine.solicitud_actual()['solicitud_id']} nombre={nombre} resultado=recibido")
                 self.historial.append({"role": "tool", "tool_name": nombre, "content": resultado})
                 herramientas_ejecutadas = True
             if cancelada:
@@ -667,7 +770,11 @@ class Cerebro:
                     [self._sistema(texto)] + self.historial,
                     (
                         None
-                        if not permitir_herramientas or _es_saludo_sencillo(texto)
+                        if (
+                            not permitir_herramientas
+                            or _es_saludo_sencillo(texto)
+                            or _es_acknowledgment(texto)
+                        )
                         else tools.esquemas()
                     ),
                 )
@@ -807,9 +914,13 @@ class Cerebro:
                             f"El modelo devolvió argumentos inválidos para "
                             f"{nombre}: {error}"
                         ) from error
-                    resultado = tools.ejecutar(nombre, argumentos)
+                    resultado = core_engine.ejecutar_herramienta(
+                        nombre,
+                        argumentos,
+                        razon="tool call del proveedor compatible con OpenAI",
+                    )
                     cancelada = cancelada or tools.detencion_solicitada()
-                print(f"  [herramienta] {nombre} -> {resultado[:120]}")
+                print(f"  [herramienta] id={core_engine.solicitud_actual()['solicitud_id']} nombre={nombre} resultado=recibido")
                 self.historial.append({
                     "role": "tool",
                     "tool_call_id": llamada_herramienta.id,
@@ -1012,6 +1123,11 @@ class CerebroEnsemble:
         return self._cerebro_principal.responder(
             texto,
             al_fragmento=al_fragmento,
+        )
+
+    def resumir_conversacion(self, mensajes, resumen_anterior=""):
+        return self._cerebro_principal.resumir_conversacion(
+            mensajes, resumen_anterior
         )
 
     def responder_sobre_archivos(self, pregunta, contexto):

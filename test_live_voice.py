@@ -43,10 +43,11 @@ class LiveVoiceTests(unittest.TestCase):
 
         asyncio.run(provider._receive(Events(), asyncio.Event()))
 
-        self.assertIn(
-            ("user_final", {"text": "Hola, JARVIS."}),
-            events,
+        final = next(
+            payload for event, payload in events if event == "user_final"
         )
+        self.assertEqual(final["text"], "Hola, JARVIS.")
+        self.assertTrue(final["solicitud_id"])
         provider._flush_delegations.assert_called_once()
 
     def test_openai_live_finishes_playback_after_audio_delta_idle(self):
@@ -229,6 +230,23 @@ class LiveVoiceTests(unittest.TestCase):
             for item in manager.available_providers()
         }
         self.assertEqual(configured, {"gemini": True, "openai": False})
+
+    def test_live_manager_restores_persisted_history_and_summary(self):
+        manager = live_voice.LiveVoiceManager(
+            credential_resolver=lambda _provider: "test-key",
+            tool_schemas=lambda: [],
+            tool_executor=lambda *_args: None,
+            on_event=lambda *_args, **_kwargs: None,
+        )
+        history = [
+            {"role": "user", "content": "Trabajo con Python."},
+            {"role": "assistant", "content": "Lo tengo en cuenta."},
+        ]
+        manager.set_history(history, "El proyecto usa Python.")
+
+        provider = manager._create_provider("gemini", "test-key")
+        self.assertEqual(provider.history, history)
+        self.assertEqual(provider.summary, "El proyecto usa Python.")
 
     def test_text_streaming_capabilities_exclude_cloudflare_adapter(self):
         self.assertTrue(ai_provider_config.soporta_streaming_texto("openai"))

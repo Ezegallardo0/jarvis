@@ -1,5 +1,5 @@
 ollama
-faster-whisper
+sherpa-onnx>=1.13.8,<3
 sounddevice
 numpy
 pyttsx3

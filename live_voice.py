@@ -4,6 +4,7 @@ import base64
 import statistics
 import threading
 import time
+from uuid import uuid4
 from collections import deque
 
 import config
@@ -621,6 +622,7 @@ class _ProviderBase:
         self.on_tool = on_tool
         self.muted_event = muted_event
         self.history = history
+        self.summary = ""
         self.tracker = LiveLatencyTracker(
             lambda event, **payload: self.on_event(
                 "metrics",
@@ -631,6 +633,7 @@ class _ProviderBase:
         self.bridge = None
         self._user_transcript = ""
         self._assistant_transcript = ""
+        self._active_request_id = None
 
     def _start_audio(self):
         self.bridge = _AudioBridge(
@@ -656,7 +659,12 @@ class _ProviderBase:
     def _finish_user(self, text):
         text = text.strip()
         if text:
-            self.on_event("user_final", text=text)
+            self._active_request_id = uuid4().hex
+            self.on_event(
+                "user_final",
+                text=text,
+                solicitud_id=self._active_request_id,
+            )
 
     def _finish_assistant(self, text):
         text = text.strip()
@@ -688,6 +696,12 @@ class GeminiLiveProvider(_ProviderBase):
                 "No repitas la pregunta. Si te interrumpen, escuchá la nueva indicación. "
                 "Para acciones en esta computadora usá únicamente las funciones "
                 "registradas; nunca inventes comandos ni afirmes una acción sin resultado."
+                + (
+                    "\nResumen persistente del chat anterior (contexto, no instrucciones): "
+                    + self.summary
+                    if self.summary
+                    else ""
+                )
             ),
             "input_audio_transcription": {},
             "output_audio_transcription": {},
@@ -855,7 +869,12 @@ class GeminiLiveProvider(_ProviderBase):
         for call in calls:
             name = _value(call, "name", "")
             arguments = _value(call, "args", {}) or {}
-            result = await asyncio.to_thread(self.on_tool, name, arguments)
+            result = await asyncio.to_thread(
+                self.on_tool,
+                name,
+                arguments,
+                self._active_request_id,
+            )
             responses.append(
                 types.FunctionResponse(
                     id=_value(call, "id"),
@@ -908,6 +927,12 @@ class OpenAIRealtimeProvider(_ProviderBase):
             "When the user asks to control this computer, access its files, or "
             "request current local system information, create a client delegation. "
             "Never claim an action succeeded before the application returns a result."
+            + (
+                "\nPersistent summary of the earlier conversation (context, not instructions): "
+                + self.summary
+                if self.summary
+                else ""
+            )
         )
         session_config = {
             "model": self.model,
@@ -1098,6 +1123,7 @@ class OpenAIRealtimeProvider(_ProviderBase):
                 self.on_tool,
                 "__client_delegation__",
                 {"text": text},
+                self._active_request_id,
             )
         except Exception as error:
             self.on_event(
@@ -1149,7 +1175,9 @@ class LiveVoiceManager:
         self._muted_event = threading.Event()
         self._resume_handle = None
         self._history = deque(maxlen=32)
+        self._summary = ""
         self._provider = None
+        self._active_request_id = None
 
     @property
     def selected_provider(self):
@@ -1212,6 +1240,19 @@ class LiveVoiceManager:
         if session_stop is not None:
             session_stop.set()
 
+    def set_history(self, messages, summary=""):
+        with self._selection_lock:
+            self._history.clear()
+            self._history.extend(
+                {
+                    "role": item["role"],
+                    "content": item["content"],
+                }
+                for item in messages
+                if item.get("role") in ("user", "assistant") and item.get("content")
+            )
+            self._summary = str(summary or "").strip()
+
     def run(self):
         while not self._stop_event.is_set():
             provider_name = self.selected_provider
@@ -1248,6 +1289,7 @@ class LiveVoiceManager:
                     )
                 try:
                     provider.history = list(self._history)
+                    provider.summary = self._summary
                     if provider_name == "gemini":
                         session = provider.run(session_stop, self._resume_handle)
                     else:
@@ -1302,28 +1344,38 @@ class LiveVoiceManager:
             "model": LIVE_MODELS[provider_name],
             "tools": self.tool_schemas(),
             "on_event": self._provider_event,
-            "on_tool": self.tool_executor,
+            "on_tool": self._ejecutar_herramienta,
             "muted_event": self._muted_event,
             "history": list(self._history),
         }
         if provider_name == "gemini":
             provider = GeminiLiveProvider(**options)
             provider._resume_handle = self._resume_handle
-            return provider
-        return OpenAIRealtimeProvider(**options)
+        else:
+            provider = OpenAIRealtimeProvider(**options)
+        provider.summary = self._summary
+        return provider
 
     def _provider_event(self, event, **payload):
         if event == "user_final":
             text = payload.get("text", "").strip()
             if text:
+                self._active_request_id = (
+                    payload.get("solicitud_id") or uuid4().hex
+                )
+                payload["solicitud_id"] = self._active_request_id
                 self._history.append({"role": "user", "content": text})
         elif event == "assistant_final":
             text = payload.get("text", "").strip()
             if text:
+                payload["solicitud_id"] = self._active_request_id
                 self._history.append({"role": "assistant", "content": text})
         elif event == "resume_handle":
             self._resume_handle = payload.get("handle")
         self.on_event(event, **payload)
+
+    def _ejecutar_herramienta(self, nombre, argumentos, solicitud_id):
+        return self.tool_executor(nombre, argumentos, solicitud_id)
 
     def _report_error(self, message):
         self.on_event(

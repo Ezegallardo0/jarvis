@@ -64,7 +64,7 @@ _STOPWORDS = {
 
 
 def _ahora_iso() -> str:
-    return datetime.datetime.now(datetime.timezone.utc).replace(microsecond=0).isoformat()
+    return datetime.datetime.now(datetime.timezone.utc).isoformat()
 
 
 def _normalizar(texto: str) -> str:
@@ -457,6 +457,9 @@ class MemoryStore:
 
         nueva_cat = actual["categoria"] if categoria is None else self._validar_categoria(categoria)
         nuevo_titulo = actual["titulo"] if titulo is None else str(titulo).strip()
+        sensible_titulo, motivo_titulo = detectar_informacion_sensible(nuevo_titulo)
+        if sensible_titulo:
+            raise ValueError(f"Bloqueado por seguridad en título: {motivo_titulo}.")
         nuevo_proyecto = actual["proyecto"] if proyecto is None else str(proyecto).strip()
         nuevas_etiquetas = actual["etiquetas"] if etiquetas is None else [str(e).strip() for e in etiquetas if str(e).strip()]
         nueva_meta = dict(actual["metadata"])

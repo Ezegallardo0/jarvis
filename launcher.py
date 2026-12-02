@@ -12,6 +12,7 @@ import time
 import webbrowser
 from datetime import datetime
 from pathlib import Path
+from uuid import uuid4
 
 if __name__ == "__main__" and not getattr(sys, "frozen", False):
     proyecto = Path(__file__).resolve().parent
@@ -35,6 +36,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 import config
 import ai_providers
+import chat_system
 import connections_catalog
 import preferencias_usuario
 import sounddevice as sd
@@ -67,6 +69,12 @@ class _EntradasHud:
         if not self.app.desde_hud(texto, solicitud_id=solicitud_id):
             raise RuntimeError("El asistente no aceptó el mensaje.")
 
+    def put_chat_message(self, texto, solicitud_id, chat_id):
+        if not self.app.desde_hud(
+            texto, solicitud_id=solicitud_id, chat_id=chat_id
+        ):
+            raise RuntimeError("El asistente no aceptó el mensaje.")
+
 
 class Lanzador:
     def __init__(self, raiz):
@@ -75,8 +83,14 @@ class Lanzador:
         raiz.protocol("WM_DELETE_WINDOW", self.cerrar)
         self.cerrando = threading.Event()
         self.pedidos = queue.Queue()
+        self.chat_store = chat_system.ChatStore()
+        self.active_chat_id = self.chat_store.crear()["id"]
         self._pedidos_lock = threading.Lock()
         self._pedido_en_curso = False
+        self._mensajes_lock = threading.Lock()
+        self._mensajes_estado = {}
+        self._tts_lock = threading.Lock()
+        self._accion_pendiente = None
         self._respuesta_lista = threading.Event()
         self._respuesta_lista.set()
         self.live_activo = False
@@ -100,6 +114,8 @@ class Lanzador:
         self._modo_lock = threading.Lock()
         self._voz_iniciando = False
         self._escucha_hilo = None
+        self._saludo_inicio_pendiente = False
+        self._saludo_inicio_reproducido = False
         self.cerebro = None
         self._cerebro_ready = threading.Event()
         self._cerebro_lock = threading.RLock()
@@ -108,6 +124,8 @@ class Lanzador:
         self._live_previous_mode = "texto"
         self._live_state = "idle"
         self._live_providers = []
+        self._live_pending_chat_id = None
+        self._live_requests = {}
         (
             config.MICROFONO,
             config.AUDIO_SALIDA,
@@ -123,7 +141,7 @@ class Lanzador:
             config.MODELO_CURSOR,
             config.PROVEEDOR_IA_ALTERNATIVO,
             config.OLLAMA_HOST,
-            config.WHISPER_MODELO,
+            config.SHERPA_MODEL_DIR,
             config.IDIOMA,
             config.VOLUMEN_VOZ,
             config.VELOCIDAD_VOZ,
@@ -1386,7 +1404,7 @@ class Lanzador:
                 config.MODELO_CURSOR,
                 config.PROVEEDOR_IA_ALTERNATIVO,
                 config.OLLAMA_HOST,
-                config.WHISPER_MODELO,
+                config.SHERPA_MODEL_DIR,
                 config.IDIOMA,
                 config.VOLUMEN_VOZ,
                 config.VELOCIDAD_VOZ,
@@ -1418,7 +1436,7 @@ class Lanzador:
                 config.MODELO_CURSOR,
                 config.PROVEEDOR_IA_ALTERNATIVO,
                 config.OLLAMA_HOST,
-                config.WHISPER_MODELO,
+                config.SHERPA_MODEL_DIR,
                 config.IDIOMA,
                 config.VOLUMEN_VOZ,
                 config.VELOCIDAD_VOZ,
@@ -1448,9 +1466,9 @@ class Lanzador:
         modelo_ollama = datos.get("modelo_ollama", config.MODELO)
         if modelo_ollama == "qwen2.5:7b":
             modelo_ollama = config.MODELO
-        modelo_whisper = datos.get("modelo_whisper", config.WHISPER_MODELO)
-        if modelo_whisper == "small":
-            modelo_whisper = config.WHISPER_MODELO
+        sherpa_model_dir = str(
+            datos.get("sherpa_model_dir", config.SHERPA_MODEL_DIR)
+        ).strip()[:1000]
         estrategia_ensemble = datos.get(
             "estrategia_ensemble", config.ESTRATEGIA_ENSEMBLE
         )
@@ -1481,7 +1499,7 @@ class Lanzador:
                 else ""
             ),
             datos.get("ollama_host", config.OLLAMA_HOST),
-            modelo_whisper,
+            sherpa_model_dir,
             datos.get("idioma", config.IDIOMA),
             Lanzador._leer_preferencia_entera(
                 datos, "volumen_voz", config.VOLUMEN_VOZ, 0, 100
@@ -1601,7 +1619,7 @@ class Lanzador:
                     "cloudflare_account_id": config.CLOUDFLARE_ACCOUNT_ID,
                     "proveedor_ia_alternativo": config.PROVEEDOR_IA_ALTERNATIVO,
                     "ollama_host": config.OLLAMA_HOST,
-                    "modelo_whisper": config.WHISPER_MODELO,
+                    "sherpa_model_dir": str(config.SHERPA_MODEL_DIR),
                     "idioma": config.IDIOMA,
                     "volumen_voz": config.VOLUMEN_VOZ,
                     "velocidad_voz": config.VELOCIDAD_VOZ,
@@ -1675,7 +1693,7 @@ class Lanzador:
         except (OSError, KeyError) as error:
             messagebox.showerror("Configuración de audio", str(error))
             return
-        self.estado.set("Cargando Whisper y escuchando una frase; hablá ahora...")
+        self.estado.set("Cargando sherpa-onnx y escuchando una frase; hablá ahora...")
         threading.Thread(
             target=self._probar_reconocimiento,
             args=(microfono,),
@@ -1687,7 +1705,7 @@ class Lanzador:
             texto = voice.probar_reconocimiento(
                 microfono if microfono != "" else None
             )
-            estado = f"Whisper reconoció: «{texto}»"
+            estado = f"sherpa-onnx reconoció: «{texto}»"
         except Exception as error:
             estado = f"Falló la prueba de reconocimiento: {error}"
         self.raiz.after(0, self.estado.set, estado)
@@ -1905,7 +1923,9 @@ class Lanzador:
         canvas.create_oval(48, 48, 56, 56, fill="#E8FCFF", outline="")
         self.raiz.after(70, self._animar_nucleo)
 
-    def _agregar_mensaje(self, quien, texto, solicitud_id=None, error=False):
+    def _agregar_mensaje(
+        self, quien, texto, solicitud_id=None, error=False, chat_id=None
+    ):
         self.bus.publish(
             "msg",
             rol="jarvis" if quien == config.NOMBRE else "usuario",
@@ -1913,7 +1933,41 @@ class Lanzador:
             voz="voz" in quien.lower(),
             solicitud_id=solicitud_id,
             error=error,
+            chat_id=chat_id,
         )
+
+    def _preparar_contexto_chat(self, cerebro, chat_id):
+        contexto = self.chat_store.contexto(chat_id)
+        principal = getattr(cerebro, "_cerebro_principal", cerebro)
+        with self._cerebro_lock:
+            principal.historial = list(contexto["mensajes"])
+            principal.resumen_conversacion = contexto["resumen"]
+
+    def _persistir_mensaje_chat(self, chat_id, rol, texto):
+        try:
+            self.chat_store.agregar_mensaje(chat_id, rol, texto)
+            return True
+        except Exception as error:
+            print(f"[chats] No pude guardar el mensaje ({chat_id}): {error}")
+            self._estado(f"No pude guardar el mensaje en el chat: {error}")
+            return False
+
+    def _resumir_chat_si_corresponde(self, cerebro, chat_id):
+        try:
+            pendiente = self.chat_store.resumen_pendiente(chat_id)
+            resumir = getattr(cerebro, "resumir_conversacion", None)
+            if pendiente is None or not callable(resumir):
+                return
+            with self._cerebro_lock:
+                resumen = resumir(
+                    pendiente["mensajes"], pendiente["resumen_anterior"]
+                )
+            self.chat_store.guardar_resumen(
+                chat_id, resumen, pendiente["hasta"]
+            )
+        except Exception as error:
+            print(f"[chats] No pude actualizar el resumen de {chat_id}: {error}")
+            self._estado("No pude actualizar el resumen de este chat.")
 
     def _estado(self, texto, solicitud_id=None):
         bajo = texto.lower()
@@ -1932,29 +1986,136 @@ class Lanzador:
         )
 
     def _encolar_pedido(
-        self, texto, origen, contexto_archivos=None, solicitud_id=None
+        self,
+        texto,
+        origen,
+        contexto_archivos=None,
+        solicitud_id=None,
+        chat_id=None,
     ):
+        texto = str(texto or "").strip()
+        if not texto:
+            print("[chat] Se descartó un mensaje vacío; no se ejecutará ningún comando.")
+            return False
         import tools
 
+        chat_id = chat_id or getattr(self, "active_chat_id", None)
+        solicitud_id = solicitud_id or uuid4().hex
+        mensajes_lock = getattr(self, "_mensajes_lock", None)
+        if mensajes_lock is None:
+            mensajes_lock = self._mensajes_lock = threading.Lock()
+        estados = getattr(self, "_mensajes_estado", None)
+        if estados is None:
+            estados = self._mensajes_estado = {}
         with self._pedidos_lock:
+            with mensajes_lock:
+                estado = estados.get(solicitud_id)
+                if estado is not None:
+                    import core_engine
+
+                    core_engine.registrar_mensaje(
+                        solicitud_id, origen, texto, "duplicado_descartado"
+                    )
+                    return True
+                estados[solicitud_id] = "encolado"
+            import core_engine
+
+            core_engine.registrar_mensaje(solicitud_id, origen, texto, "encolado")
             if not self._pedido_en_curso:
                 tools.reiniciar_detencion()
             self._respuesta_lista.clear()
-            if solicitud_id is not None:
-                self.pedidos.put(
-                    (texto, origen, contexto_archivos, solicitud_id)
+            self.pedidos.put(
+                (texto, origen, contexto_archivos, solicitud_id, chat_id)
+            )
+        return True
+
+    def _marcar_solicitud_procesando(self, solicitud_id, origen, texto):
+        import core_engine
+
+        mensajes_lock = getattr(self, "_mensajes_lock", None)
+        if mensajes_lock is None:
+            mensajes_lock = self._mensajes_lock = threading.Lock()
+        estados = getattr(self, "_mensajes_estado", None)
+        if estados is None:
+            estados = self._mensajes_estado = {}
+        with mensajes_lock:
+            estado = estados.get(solicitud_id)
+            if estado in ("procesando", "completado", "error"):
+                core_engine.registrar_mensaje(
+                    solicitud_id, origen, texto, "duplicado_descartado"
                 )
-            elif contexto_archivos is not None:
-                self.pedidos.put((texto, origen, contexto_archivos))
-            else:
-                self.pedidos.put((texto, origen))
+                return False
+            estados[solicitud_id] = "procesando"
+        core_engine.registrar_mensaje(solicitud_id, origen, texto, "procesando")
+        return True
+
+    def _finalizar_solicitud(self, solicitud_id, error=False):
+        mensajes_lock = getattr(self, "_mensajes_lock", None)
+        if mensajes_lock is None:
+            return
+        with mensajes_lock:
+            self._mensajes_estado[solicitud_id] = (
+                "error" if error else "completado"
+            )
+
+    def _consumir_accion_pendiente(self, texto, chat_id):
+        import core_engine
+
+        pendiente = getattr(self, "_accion_pendiente", None)
+        self._accion_pendiente = None
+        if (
+            pendiente
+            and pendiente["chat_id"] == chat_id
+            and core_engine.es_confirmacion(texto)
+        ):
+            print(
+                f"[confirmacion] id={pendiente['solicitud_id']} "
+                "estado=confirmada_por_mensaje"
+            )
+            return pendiente
+        if pendiente:
+            print(
+                f"[confirmacion] id={pendiente['solicitud_id']} "
+                "estado=descartada_por_nuevo_mensaje"
+            )
+        return None
+
+    def _guardar_accion_pendiente(self, texto, solicitud_id, chat_id):
+        import core_engine
+
+        accion = core_engine.extraer_accion_pendiente(texto)
+        if accion:
+            self._accion_pendiente = {
+                "herramienta": accion[0],
+                "argumentos": accion[1],
+                "solicitud_id": solicitud_id,
+                "chat_id": chat_id,
+            }
+            print(
+                f"[confirmacion] id={solicitud_id} "
+                f"herramienta={accion[0]} estado=pendiente"
+            )
+        else:
+            self._accion_pendiente = None
 
     def enviar(self):
         self._estado_visible("Escribí tu mensaje en el chat del HUD.")
 
     def _confirmar(self, texto):
+        import core_engine
+
+        contexto = core_engine.solicitud_actual()
+        solicitud_id = contexto["solicitud_id"] if contexto else "sin-id"
+        print(
+            f"[confirmacion] id={solicitud_id} estado=solicitada"
+        )
         if self.bus.hay_hud():
-            return self.bus.preguntar(texto, timeout=60)
+            resultado = self.bus.preguntar(texto, timeout=60)
+            print(
+                f"[confirmacion] id={solicitud_id} "
+                f"estado={'confirmada' if resultado else 'rechazada_o_vencida'}"
+            )
+            return resultado
         resultado = threading.Event()
         respuesta = {"ok": False}
 
@@ -1967,7 +2128,91 @@ class Lanzador:
         while not resultado.wait(0.1):
             if self.cerrando.is_set():
                 return False
+        print(
+            f"[confirmacion] id={solicitud_id} "
+            f"estado={'confirmada' if respuesta['ok'] else 'rechazada_o_vencida'}"
+        )
         return respuesta["ok"]
+
+    def _pedir_nombre_usuario_por_texto(self):
+        resultado = threading.Event()
+        nombre = {"valor": ""}
+
+        def preguntar():
+            while not self.cerrando.is_set():
+                valor = simpledialog.askstring(
+                    "Tu nombre",
+                    "No pude reconocer tu voz. ¿Cómo te gustaría que te llame?",
+                    parent=self.raiz,
+                )
+                valor = valor.strip() if valor else ""
+                if not valor or len(valor) <= 60:
+                    nombre["valor"] = valor
+                    break
+                messagebox.showwarning(
+                    config.NOMBRE,
+                    "El nombre puede tener como máximo 60 caracteres.",
+                    parent=self.raiz,
+                )
+            resultado.set()
+
+        self.raiz.after(0, preguntar)
+        while not resultado.wait(0.1):
+            if self.cerrando.is_set():
+                return ""
+        return nombre["valor"]
+
+    def _saludar_al_iniciar(self, oido):
+        if getattr(self, "_saludo_inicio_reproducido", False):
+            return
+        self._saludo_inicio_reproducido = True
+        self._saludo_inicio_pendiente = False
+
+        nombre = config.NOMBRE_USUARIO.strip()
+        if not nombre:
+            pregunta = "Hola. ¿Cómo te gustaría que te llame?"
+            self._agregar_mensaje(config.NOMBRE, pregunta)
+            error_voz = self._hablar(pregunta)
+            if error_voz:
+                self._estado(error_voz)
+
+            nombre = ""
+            if oido is not None:
+                try:
+                    audio = oido.grabar_frase(espera_max=15, max_seg=8)
+                    nombre = oido.transcribir(audio).strip().strip(".,!?;:")
+                except Exception as error:
+                    print(f"[voz] No pude reconocer el nombre: {error}")
+                    self._estado(
+                        "No pude reconocer tu nombre por voz. Podés escribirlo."
+                    )
+            if len(nombre) > 60:
+                self._estado("El nombre puede tener como máximo 60 caracteres.")
+                nombre = ""
+            if not nombre and not self.cerrando.is_set():
+                nombre = self._pedir_nombre_usuario_por_texto()
+
+            if nombre:
+                try:
+                    nombre = preferencias_usuario.guardar_nombre_usuario(
+                        config.CARPETA_DATOS / "preferencias_usuario.json",
+                        nombre,
+                    )
+                except (OSError, ValueError) as error:
+                    self._estado(f"No pude guardar tu nombre: {error}")
+                config.NOMBRE_USUARIO = nombre
+                saludo = (
+                    f"Mucho gusto, {nombre}. Estoy listo para ayudarte."
+                )
+            else:
+                saludo = "Estoy listo para ayudarte."
+        else:
+            saludo = f"Hola, {nombre}. Estoy listo para ayudarte."
+
+        self._agregar_mensaje(config.NOMBRE, saludo)
+        error_voz = self._hablar(saludo)
+        if error_voz:
+            self._estado(error_voz)
 
     def _iniciar_asistente(self, proveedor, api_key):
         from brain import Cerebro, crear_cerebro
@@ -2046,33 +2291,39 @@ class Lanzador:
             try:
                 oido = voice.Oido(dispositivo=config.MICROFONO or None)
             except Exception as error:
+                from sherpa_stt import SherpaSTTError
+
                 self.oido = None
                 self._agregar_mensaje(
                     config.NOMBRE,
-                    f"No pude iniciar el micrófono: {error}. Voy a reintentar la conexión "
-                    "automáticamente; revisá la entrada en Ajustes si el problema continúa.",
+                    f"No pude iniciar el micrófono o el reconocimiento local: {error}. "
+                    "El chat de texto permanece disponible.",
                 )
-                print(f"[audio] No se pudo iniciar el micrófono: {error}")
-                self._estado("Micrófono no disponible. Reintentando la conexión...")
+                print(f"[audio] No se pudo iniciar voz: {error}")
+                if isinstance(error, SherpaSTTError):
+                    self._estado(
+                        "Reconocimiento sherpa-onnx no disponible. Revisá la ruta "
+                        "y los archivos del modelo."
+                    )
+                else:
+                    self._estado("Micrófono no disponible. Reintentando la conexión...")
                 self._publicar_info()
-                self._iniciar_escucha(None)
             else:
                 self.oido = oido
             if self.modo == "espera":
                 self._publicar_info()
                 self._estado("En segundo plano. Di “Jarvis” para activarme.")
-                if oido is not None:
-                    self._iniciar_escucha(oido)
+                self._iniciar_escucha(oido)
                 return
             if self.ia_estado == "error":
                 self._agregar_mensaje(
                     config.NOMBRE,
                     "Core local activo. La IA no está disponible; puedo atender los comandos locales reconocidos.",
                 )
-            else:
-                self._agregar_mensaje(config.NOMBRE, "En línea. Escribime o hablame.")
             self._publicar_info()
-            if oido is not None:
+            if getattr(self, "_saludo_inicio_pendiente", False):
+                self._saludar_al_iniciar(oido)
+            elif oido is not None:
                 self._estado(
                     "Micrófono activo. Hablá normalmente; también podés escribir."
                 )
@@ -2092,9 +2343,9 @@ class Lanzador:
                 error_voz = self._hablar(saludo)
                 if error_voz:
                     self._estado(error_voz)
-                self._iniciar_escucha(oido)
-                if getattr(self, "live_activo", False):
-                    self._publicar_live("listening")
+            self._iniciar_escucha(oido)
+            if getattr(self, "live_activo", False):
+                self._publicar_live("listening")
 
         while not self.cerrando.is_set() and self.asistente_activo:
             with self._pedidos_lock:
@@ -2105,26 +2356,58 @@ class Lanzador:
                         solicitud[2] if len(solicitud) > 2 else None
                     )
                     solicitud_id = solicitud[3] if len(solicitud) > 3 else None
+                    solicitud_id = solicitud_id or uuid4().hex
+                    chat_id = (
+                        solicitud[4]
+                        if len(solicitud) > 4
+                        else getattr(self, "active_chat_id", None)
+                    )
+                    solicitud_aceptada = self._marcar_solicitud_procesando(
+                        solicitud_id, origen, pedido
+                    )
                 except queue.Empty:
                     pedido = origen = None
                     contexto_archivos = None
                     solicitud_id = None
+                    chat_id = None
+                    solicitud_aceptada = False
                 else:
-                    self._pedido_en_curso = True
-                    tools.reiniciar_detencion()
+                    if solicitud_aceptada:
+                        self._pedido_en_curso = True
+                        tools.reiniciar_detencion()
             if pedido is None:
                 time.sleep(0.2)
                 continue
+            if not solicitud_aceptada:
+                continue
             self.bus.publish("detencion", activa=False, pendientes=0)
+            if chat_id:
+                try:
+                    self._preparar_contexto_chat(cerebro, chat_id)
+                    self.chat_store.agregar_mensaje(chat_id, "user", pedido)
+                except Exception as error:
+                    print(f"[chats] No pude preparar o guardar el contexto: {error}")
+                    self._estado(
+                        f"No pude guardar esta conversación: {error}",
+                        solicitud_id=solicitud_id,
+                    )
             if origen in ("voz", "texto"):
                 self._agregar_mensaje(
                     "Tú (voz)" if origen == "voz" else "Tú (texto)",
                     pedido,
                     solicitud_id=solicitud_id,
+                    chat_id=chat_id,
                 )
+            accion_confirmada = self._consumir_accion_pendiente(
+                pedido, chat_id
+            )
             respuesta_modo = voice.cambiar_modo_silencio(pedido)
             if respuesta_modo:
-                self._agregar_mensaje(config.NOMBRE, respuesta_modo)
+                if chat_id:
+                    self._persistir_mensaje_chat(chat_id, "assistant", respuesta_modo)
+                self._agregar_mensaje(
+                    config.NOMBRE, respuesta_modo, chat_id=chat_id
+                )
                 self._estado(
                     "Modo silencio activo; sigo escuchando."
                     if config.VOZ_SILENCIADA
@@ -2137,6 +2420,7 @@ class Lanzador:
                     if self.pedidos.empty():
                         self._respuesta_lista.set()
                 self.bus.publish("detencion", activa=False, pendientes=0)
+                self._finalizar_solicitud(solicitud_id)
                 continue
             self._estado("Procesando tu mensaje...", solicitud_id=solicitud_id)
             inicio_pedido = time.perf_counter()
@@ -2145,7 +2429,23 @@ class Lanzador:
             voz_stream_activa = False
             try:
                 try:
-                    if contexto_archivos is not None:
+                    import core_engine
+
+                    if accion_confirmada is not None:
+                        with core_engine.contexto_solicitud(
+                            solicitud_id, origen, pedido, chat_id
+                        ):
+                            respuesta = core_engine.ejecutar_herramienta(
+                                accion_confirmada["herramienta"],
+                                accion_confirmada["argumentos"],
+                                razon=(
+                                    "confirmación de la acción pendiente "
+                                    f"{accion_confirmada['solicitud_id']}"
+                                ),
+                                confirmacion_previa=True,
+                            )
+                        respuesta_local = True
+                    elif contexto_archivos is not None:
                         responder_archivos = getattr(
                             cerebro, "responder_sobre_archivos", None
                         )
@@ -2184,13 +2484,19 @@ class Lanzador:
                             f"[chat] Procesando {solicitud_id or 'adjunto'} con "
                             f"proveedor={proveedor_solicitud}, modelo={modelo_solicitud}."
                         )
-                        respuesta = responder_archivos(
-                            pedido, contexto_archivos
-                        )
+                        with core_engine.contexto_solicitud(
+                            solicitud_id, origen, pedido, chat_id
+                        ):
+                            respuesta = responder_archivos(
+                                pedido, contexto_archivos
+                            )
                     else:
-                        import core_engine
-
-                        resultado_local = core_engine.procesar_comando_local(pedido)
+                        with core_engine.contexto_solicitud(
+                            solicitud_id, origen, pedido, chat_id
+                        ):
+                            resultado_local = core_engine.procesar_comando_local(
+                                pedido
+                            )
                         if resultado_local is not None:
                             respuesta_local = True
                             respuesta = resultado_local.respuesta
@@ -2233,10 +2539,20 @@ class Lanzador:
                                 and getattr(self, "live_activo", False)
                                 and callable(getattr(cerebro, "responder_en_vivo", None))
                             ):
-                                respuesta = self._responder_en_vivo(cerebro, pedido)
+                                with core_engine.contexto_solicitud(
+                                    solicitud_id, origen, pedido, chat_id
+                                ):
+                                    respuesta = self._responder_en_vivo(
+                                        cerebro, pedido
+                                    )
                                 voz_stream_activa = True
                             else:
-                                respuesta = self._responder_cerebro(cerebro, pedido)
+                                with core_engine.contexto_solicitud(
+                                    solicitud_id, origen, pedido, chat_id
+                                ):
+                                    respuesta = self._responder_cerebro(
+                                        cerebro, pedido
+                                    )
                 except Exception as error:
                     error_respuesta = True
                     proveedor_error = (
@@ -2273,19 +2589,28 @@ class Lanzador:
                     f"({len(respuesta)} caracteres, {self.ultima_latencia_ms} ms)."
                 )
                 self._estado("Recibiendo respuesta...", solicitud_id=solicitud_id)
+                guardado = False
+                if chat_id and not error_respuesta:
+                    guardado = self._persistir_mensaje_chat(
+                        chat_id, "assistant", respuesta
+                    )
                 self._agregar_mensaje(
                     config.NOMBRE,
                     respuesta,
                     solicitud_id=solicitud_id,
                     error=error_respuesta,
+                    chat_id=chat_id,
                 )
+                if error_respuesta:
+                    self._accion_pendiente = None
+                else:
+                    self._guardar_accion_pendiente(
+                        respuesta, solicitud_id, chat_id
+                    )
+                if guardado:
+                    self._resumir_chat_si_corresponde(cerebro, chat_id)
                 error_voz = None
-                if (
-                    self.modo == "voz"
-                    and origen == "voz"
-                    and config.USAR_VOZ
-                    and not voz_stream_activa
-                ):
+                if config.USAR_VOZ and not voz_stream_activa:
                     error_voz = self._hablar(respuesta)
                 if error_respuesta:
                     self.ia_estado = "error"
@@ -2312,6 +2637,9 @@ class Lanzador:
                     )
             finally:
                 voz_stream_activa = False
+                self._finalizar_solicitud(
+                    solicitud_id, error=error_respuesta
+                )
                 with self._pedidos_lock:
                     self._pedido_en_curso = False
                     if self.pedidos.empty():
@@ -2320,7 +2648,7 @@ class Lanzador:
 
     def _notificar(self, texto):
         self._agregar_mensaje(config.NOMBRE, texto)
-        if self.modo == "voz" and config.USAR_VOZ:
+        if config.USAR_VOZ and not config.VOZ_SILENCIADA:
             error = self._hablar(texto)
             if error:
                 self._estado(error)
@@ -2415,53 +2743,67 @@ class Lanzador:
     def _hablar(self, texto, al_interrumpir=None):
         if config.VOZ_SILENCIADA:
             return None
+        bloqueo_tts = getattr(self, "_tts_lock", None)
+        if bloqueo_tts is None:
+            bloqueo_tts = self._tts_lock = threading.Lock()
         oido = getattr(self, "oido", None)
         if getattr(self, "live_silenciado", False):
             oido = None
-        self.bus.publish("estado", valor="hablando", texto="Respondiendo…")
-        if oido:
-            oido.pausar_escucha.set()
-        try:
+        with bloqueo_tts:
+            self.bus.publish("estado", valor="hablando", texto="Respondiendo…")
             if oido:
-                with oido.bloqueo_audio:
+                oido.pausar_escucha.set()
+            try:
+                if oido:
+                    with oido.bloqueo_audio:
+                        resultado = voice.hablar(
+                            texto,
+                            api_key=self.elevenlabs_api_key,
+                            oido=oido,
+                            cartesia_api_key=self.cartesia_api_key,
+                            cartesia_voice_id=config.CARTESIA_VOICE_ID,
+                        )
+                else:
                     resultado = voice.hablar(
                         texto,
                         api_key=self.elevenlabs_api_key,
-                        oido=oido,
                         cartesia_api_key=self.cartesia_api_key,
                         cartesia_voice_id=config.CARTESIA_VOICE_ID,
                     )
-            else:
-                resultado = voice.hablar(
-                    texto,
-                    api_key=self.elevenlabs_api_key,
-                    cartesia_api_key=self.cartesia_api_key,
-                    cartesia_voice_id=config.CARTESIA_VOICE_ID,
+                if isinstance(resultado, voice.InterrupcionVoz):
+                    if al_interrumpir:
+                        al_interrumpir()
+                    pedido = resultado.texto.strip()
+                    if pedido and not self.cerrando.is_set():
+                        self._agregar_mensaje("Tú (voz)", pedido)
+                        self._encolar_pedido(
+                            pedido,
+                            "voz",
+                            solicitud_id=getattr(
+                                oido, "ultima_transcripcion_id", None
+                            ),
+                        )
+                    elif not self.cerrando.is_set():
+                        self._estado("Te escuché, pero no pude reconocer lo que dijiste.")
+                    return None
+                return resultado
+            finally:
+                if (
+                    oido
+                    and self.modo == "voz"
+                    and config.USAR_VOZ
+                    and not getattr(self, "live_silenciado", False)
+                ):
+                    oido.pausar_escucha.clear()
+                self.bus.publish(
+                    "estado",
+                    valor="escuchando" if oido else "espera",
+                    texto="",
                 )
-            if isinstance(resultado, voice.InterrupcionVoz):
-                if al_interrumpir:
-                    al_interrumpir()
-                pedido = resultado.texto.strip()
-                if pedido and not self.cerrando.is_set():
-                    self._agregar_mensaje("Tú (voz)", pedido)
-                    self._encolar_pedido(pedido, "voz")
-                elif not self.cerrando.is_set():
-                    self._estado("Te escuché, pero no pude reconocer lo que dijiste.")
-                return None
-            return resultado
-        finally:
-            if (
-                oido
-                and self.modo == "voz"
-                and config.USAR_VOZ
-                and not getattr(self, "live_silenciado", False)
-            ):
-                oido.pausar_escucha.clear()
-            self.bus.publish("estado", valor="escuchando" if oido else "espera", texto="")
-            if getattr(self, "live_activo", False):
-                self._publicar_live(
-                    "muted" if getattr(self, "live_silenciado", False) else "listening"
-                )
+                if getattr(self, "live_activo", False):
+                    self._publicar_live(
+                        "muted" if getattr(self, "live_silenciado", False) else "listening"
+                    )
 
     def _iniciar_escucha(self, oido):
         if self._escucha_hilo and self._escucha_hilo.is_alive():
@@ -2472,6 +2814,8 @@ class Lanzador:
         self._escucha_hilo.start()
 
     def _escuchar(self, oido):
+        from sherpa_stt import SherpaSTTError
+
         espera_reconexion = 1
         while not self.cerrando.is_set():
             if self.modo not in ("voz", "espera"):
@@ -2482,6 +2826,13 @@ class Lanzador:
             if oido is None:
                 try:
                     oido = voice.Oido(dispositivo=config.MICROFONO or None)
+                except SherpaSTTError as error:
+                    print(f"[sherpa] Reconocimiento local no disponible: {error}")
+                    self._estado(
+                        f"Reconocimiento sherpa-onnx no disponible: {error}. "
+                        "El chat de texto sigue disponible."
+                    )
+                    return
                 except Exception as error:
                     print(f"[audio] No se pudo reconectar el micrófono: {error}")
                     self._estado(
@@ -2534,7 +2885,11 @@ class Lanzador:
                     self.raiz.after(0, self.cerrar)
                     return
 
-                self._encolar_pedido(pedido, "voz")
+                self._encolar_pedido(
+                    pedido,
+                    "voz",
+                    solicitud_id=getattr(oido, "ultima_transcripcion_id", None),
+                )
                 while (
                     not self._respuesta_lista.wait(0.1)
                     and not self.cerrando.is_set()
@@ -2543,6 +2898,23 @@ class Lanzador:
                 ):
                     pass
                 espera_reconexion = 1
+            except SherpaSTTError as error:
+                with self._modo_lock:
+                    es_escucha_actual = self.oido is oido
+                    if es_escucha_actual:
+                        self.oido = None
+                if not es_escucha_actual:
+                    continue
+                oido.cerrar()
+                mensaje = (
+                    f"Falló el reconocimiento sherpa-onnx: {error}. "
+                    "El chat de texto sigue disponible."
+                )
+                print(f"[sherpa] {mensaje}")
+                self._agregar_mensaje(config.NOMBRE, mensaje)
+                self._publicar_info()
+                self._estado("Reconocimiento local detenido. Podés seguir por texto.")
+                return
             except Exception as error:
                 with self._modo_lock:
                     es_escucha_actual = self.oido is oido
@@ -2646,6 +3018,11 @@ class Lanzador:
             manager.select_provider(selected_provider)
         self._live_manager = manager
         self._live_providers = available
+        self._live_chat_id = getattr(self, "active_chat_id", None)
+        self._live_pending_chat_id = None
+        if self._live_chat_id:
+            contexto = self.chat_store.contexto(self._live_chat_id)
+            manager.set_history(contexto["mensajes"], contexto["resumen"])
         self.live_activo = True
         self.live_silenciado = False
         self._live_cancelar_generacion.clear()
@@ -2748,6 +3125,9 @@ class Lanzador:
             self._live_state = "reconnecting"
             self._publicar_live(self._live_state)
         elif evento == "connected":
+            if self._live_pending_chat_id:
+                self._live_chat_id = self._live_pending_chat_id
+                self._live_pending_chat_id = None
             self._live_state = "listening"
             self.bus.publish(
                 "live",
@@ -2790,11 +3170,46 @@ class Lanzador:
         elif evento == "user_final":
             texto = datos.get("text", "").strip()
             if texto:
-                self._agregar_mensaje("usuario", texto)
+                solicitud_id = datos.get("solicitud_id") or uuid4().hex
+                if not self._marcar_solicitud_procesando(
+                    solicitud_id, "live_voice", texto
+                ):
+                    return
+                chat_id = getattr(self, "_live_chat_id", self.active_chat_id)
+                self._live_requests[solicitud_id] = {
+                    "texto": texto,
+                    "chat_id": chat_id,
+                }
+                if chat_id:
+                    self._persistir_mensaje_chat(chat_id, "user", texto)
+                self._agregar_mensaje(
+                    "Tú (voz)",
+                    texto,
+                    solicitud_id=solicitud_id,
+                    chat_id=chat_id,
+                )
         elif evento == "assistant_final":
             texto = datos.get("text", "").strip()
             if texto:
-                self._agregar_mensaje(config.NOMBRE, texto)
+                solicitud_id = datos.get("solicitud_id")
+                chat_id = getattr(self, "_live_chat_id", self.active_chat_id)
+                if chat_id:
+                    self._persistir_mensaje_chat(chat_id, "assistant", texto)
+                self._agregar_mensaje(
+                    config.NOMBRE,
+                    texto,
+                    solicitud_id=solicitud_id,
+                    chat_id=chat_id,
+                )
+                if solicitud_id:
+                    self._guardar_accion_pendiente(
+                        texto, solicitud_id, chat_id
+                    )
+                    self._finalizar_solicitud(solicitud_id)
+                    self._live_requests.pop(solicitud_id, None)
+                cerebro = getattr(self, "cerebro", None)
+                if chat_id and cerebro is not None:
+                    self._resumir_chat_si_corresponde(cerebro, chat_id)
         elif evento == "tool_error":
             self._agregar_mensaje(
                 config.NOMBRE,
@@ -2826,28 +3241,41 @@ class Lanzador:
         else:
             print(f"[live] Evento no reconocido: {evento}")
 
-    def _ejecutar_herramienta_live(self, nombre, argumentos):
+    def _ejecutar_herramienta_live(
+        self, nombre, argumentos, solicitud_id=None
+    ):
+        import core_engine
+        import tools
+
+        contexto_live = getattr(self, "_live_requests", {}).get(solicitud_id)
+        if contexto_live is None or not solicitud_id:
+            print(
+                f"[herramienta] id={solicitud_id or 'sin-id'} "
+                f"herramienta={nombre} rechazada=sin mensaje LIVE vigente"
+            )
+            return "No ejecuté la herramienta porque no hay un mensaje LIVE vigente."
+        texto_usuario = contexto_live["texto"]
+        chat_id = contexto_live["chat_id"]
         if nombre == "__client_delegation__":
-            texto = str(argumentos.get("text", "")).strip()
-            if not texto:
-                return "No recibí una instrucción para el Core Engine."
             cerebro = getattr(self, "cerebro", None)
             listo = getattr(self, "_cerebro_ready", None)
             if cerebro is None or listo is None or not listo.is_set():
                 return "El Core Engine todavía no está disponible."
-            import core_engine
-
-            local = core_engine.procesar_comando_local(texto)
-            if local is not None:
-                return local.respuesta
             lock = getattr(self, "_cerebro_lock", None)
             if lock is None:
                 lock = self._cerebro_lock = threading.RLock()
-            with lock:
-                return cerebro.responder(texto)
-        import tools
-
-        return tools.ejecutar(nombre, argumentos)
+            with core_engine.contexto_solicitud(
+                solicitud_id, "live_voice", texto_usuario, chat_id
+            ), lock:
+                return cerebro.responder(texto_usuario)
+        with core_engine.contexto_solicitud(
+            solicitud_id, "live_voice", texto_usuario, chat_id
+        ):
+            return core_engine.ejecutar_herramienta(
+                nombre,
+                argumentos,
+                razon="tool call de JARVIS LIVE",
+            )
 
     def _configurar_cerebro(self, cerebro, *argumentos):
         with self._cerebro_lock:
@@ -2910,20 +3338,53 @@ class Lanzador:
             self._publicar_live("idle")
         return True
 
-    def desde_hud(self, texto, solicitud_id=None):
+    def desde_hud(self, texto, solicitud_id=None, chat_id=None):
         texto = str(texto).strip()
         if not texto:
             return False
-        self._encolar_pedido(texto, "texto", solicitud_id=solicitud_id)
+        self._encolar_pedido(
+            texto,
+            "texto",
+            solicitud_id=solicitud_id,
+            chat_id=chat_id,
+        )
         if not self.asistente_activo:
             self.raiz.after(0, self._iniciar_texto_desde_hud)
         return True
 
-    def adjuntar_desde_hud(self, pregunta, contexto):
+    def seleccionar_chat(self, chat_id):
+        contexto = self.chat_store.contexto(chat_id)
+        self.active_chat_id = str(chat_id)
+        pendiente = getattr(self, "_accion_pendiente", None)
+        if pendiente and pendiente["chat_id"] != self.active_chat_id:
+            print(
+                f"[confirmacion] id={pendiente['solicitud_id']} "
+                "estado=descartada_por_cambio_de_chat"
+            )
+            self._accion_pendiente = None
+        manager = getattr(self, "_live_manager", None)
+        if manager is not None:
+            manager.set_history(contexto["mensajes"], contexto["resumen"])
+            if getattr(self, "live_activo", False):
+                self._live_pending_chat_id = str(chat_id)
+                manager.restart_session()
+            else:
+                self._live_chat_id = str(chat_id)
+        return self.active_chat_id
+
+    def adjuntar_desde_hud(
+        self, pregunta, contexto, chat_id=None, solicitud_id=None
+    ):
         pregunta = str(pregunta).strip()
         if not pregunta:
             return False
-        self._encolar_pedido(pregunta, "texto", contexto_archivos=contexto)
+        self._encolar_pedido(
+            pregunta,
+            "texto",
+            contexto_archivos=contexto,
+            solicitud_id=solicitud_id,
+            chat_id=chat_id,
+        )
         if not self.asistente_activo:
             self.raiz.after(0, self._iniciar_texto_desde_hud)
         return True
@@ -2972,18 +3433,18 @@ class Lanzador:
             self.iniciar()
 
     def abrir_hud_inicial(self):
-        """Abre el HUD sin activar el micrófono hasta que el usuario lo solicite."""
+        """Abre el HUD principal e inicia la conversación en modo voz."""
         if not self._abrir_hud(inicial=True):
             messagebox.showerror(
                 config.NOMBRE,
                 "No se pudo abrir la interfaz HUD. Verificá que Microsoft Edge o Google Chrome esté instalado.",
             )
             return
-        self._estado_visible(
-            "Micrófono inactivo. Iniciá JARVIS LIVE para comenzar una conversación por voz."
-        )
+        self._iniciar_desde_hud()
 
     def _iniciar_desde_hud(self):
+        if not self.asistente_activo:
+            self._saludo_inicio_pendiente = True
         if not self.iniciar():
             self._mostrar_ajustes_desde_hud()  # falta configurar algo: mostramos los ajustes
 
@@ -3078,6 +3539,7 @@ class Lanzador:
             "github_token_guardado": self._clave_local_guardada("github"),
             "permiso_control_pc": tools.permiso_control_pc() is True,
             "asistente_activo": bool(self.asistente_activo),
+            "nombre_usuario": config.NOMBRE_USUARIO,
             "ia_estado": self.ia_estado,
             "ia_error": self.ia_error,
             "motor": self._estado_motor(),
@@ -3101,7 +3563,7 @@ class Lanzador:
             "cloudflare_account_id": config.CLOUDFLARE_ACCOUNT_ID,
             "modelos_ia": config.MODELOS_IA,
             "ollama_host": config.OLLAMA_HOST,
-            "modelo_whisper": config.WHISPER_MODELO,
+            "sherpa_model_dir": str(config.SHERPA_MODEL_DIR),
             "idioma": config.IDIOMA,
             "volumen_voz": config.VOLUMEN_VOZ,
             "velocidad_voz": config.VELOCIDAD_VOZ,
@@ -3233,6 +3695,14 @@ class Lanzador:
         ):
             raise ValueError("Elegí un proveedor de IA y una voz disponibles.")
 
+        nombre_usuario = str(
+            datos.get("nombre_usuario", config.NOMBRE_USUARIO)
+        ).strip()
+        if len(nombre_usuario) > 60 or (
+            not nombre_usuario and config.NOMBRE_USUARIO
+        ):
+            raise ValueError("El nombre debe tener entre 1 y 60 caracteres.")
+
         dispositivos = sd.query_devices()
         apis = sd.query_hostapis()
 
@@ -3286,8 +3756,10 @@ class Lanzador:
             datos.get("cloudflare_account_id", config.CLOUDFLARE_ACCOUNT_ID)
         ).strip()[:100]
         ollama_host = str(datos.get("ollama_host", "")).strip()[:500]
-        modelo_whisper = str(datos.get("modelo_whisper", "")).strip()[:100]
-        idioma = str(datos.get("idioma", "")).strip()[:10]
+        sherpa_model_dir = str(
+            datos.get("sherpa_model_dir", config.SHERPA_MODEL_DIR)
+        ).strip()[:1000]
+        idioma = str(datos.get("idioma", config.IDIOMA)).strip()[:10]
         if not all((
             modelo_ollama,
             modelo_gemini,
@@ -3295,10 +3767,10 @@ class Lanzador:
             modelo_groq_api,
             modelo_cloudflare,
             ollama_host,
-            modelo_whisper,
+            sherpa_model_dir,
             idioma,
         )):
-            raise ValueError("Completá los modelos de IA, Ollama, Whisper y el idioma.")
+            raise ValueError("Completá los modelos de IA, Ollama y la ruta del modelo sherpa-onnx.")
         if not ollama_host.startswith(("http://", "https://")):
             raise ValueError("La dirección de Ollama debe comenzar con http:// o https://.")
         if proveedor == "cloudflare" and not cloudflare_account_id:
@@ -3383,7 +3855,7 @@ class Lanzador:
                 (microfono_guardado, config.MICROFONO),
                 (salida, config.AUDIO_SALIDA),
                 (ollama_host, config.OLLAMA_HOST),
-                (modelo_whisper, config.WHISPER_MODELO),
+                (Path(sherpa_model_dir).expanduser(), config.SHERPA_MODEL_DIR),
                 (idioma, config.IDIOMA),
                 (inicio_automatico, config.INICIO_AUTOMATICO),
             )
@@ -3405,7 +3877,7 @@ class Lanzador:
         config.CLOUDFLARE_ACCOUNT_ID = cloudflare_account_id
         config.PROVEEDOR_IA_ALTERNATIVO = proveedor_alternativo
         config.OLLAMA_HOST = ollama_host
-        config.WHISPER_MODELO = modelo_whisper
+        config.SHERPA_MODEL_DIR = Path(sherpa_model_dir).expanduser()
         config.IDIOMA = idioma
         config.VOLUMEN_VOZ = volumen_voz
         config.VELOCIDAD_VOZ = velocidad_voz
@@ -3441,7 +3913,7 @@ class Lanzador:
                     "cloudflare_account_id": cloudflare_account_id,
                     "proveedor_ia_alternativo": proveedor_alternativo,
                     "ollama_host": ollama_host,
-                    "modelo_whisper": modelo_whisper,
+                    "sherpa_model_dir": str(config.SHERPA_MODEL_DIR),
                     "idioma": idioma,
                     "volumen_voz": volumen_voz,
                     "velocidad_voz": velocidad_voz,
@@ -3458,6 +3930,11 @@ class Lanzador:
             encoding="utf-8",
         )
         temporal.replace(ruta)
+        if nombre_usuario:
+            config.NOMBRE_USUARIO = preferencias_usuario.guardar_nombre_usuario(
+                config.CARPETA_DATOS / "preferencias_usuario.json",
+                nombre_usuario,
+            )
         import tools
 
         if permiso_control_pc is not None:
@@ -3763,6 +4240,10 @@ class Lanzador:
                 detectar_ubicacion=self._detectar_ubicacion_hud,
                 probar_ia=self._probar_ia_hud,
                 adjuntar_archivos=self.adjuntar_desde_hud,
+                chat_store=self.chat_store,
+                seleccionar_chat=self.seleccionar_chat,
+                chat_actual=lambda: self.active_chat_id,
+                adjuntar_chat=self.adjuntar_desde_hud,
             )
             try:
                 servidor.iniciar()
@@ -3867,6 +4348,14 @@ class Lanzador:
                 except queue.Empty:
                     break
         self.cerrando.set()
+        oido = getattr(self, "oido", None)
+        if oido is not None:
+            oido.pausar_escucha.set()
+        escucha = getattr(self, "_escucha_hilo", None)
+        if escucha and escucha.is_alive() and escucha is not threading.current_thread():
+            escucha.join(timeout=2)
+        if oido is not None and (not escucha or not escucha.is_alive()):
+            oido.cerrar()
         self.raiz.destroy()
 
 
@@ -3886,52 +4375,16 @@ def _instancia_unica():
     return candado
 
 
-def _solicitar_nombre_usuario(raiz):
+def _cargar_nombre_usuario():
     ruta = config.CARPETA_DATOS / "preferencias_usuario.json"
     try:
-        nombre = preferencias_usuario.cargar_nombre_usuario(ruta)
+        return preferencias_usuario.cargar_nombre_usuario(ruta)
     except (OSError, ValueError) as error:
         messagebox.showerror(
             config.NOMBRE,
             f"No pude leer el nombre guardado: {error}",
-            parent=raiz,
         )
-        nombre = ""
-    if nombre:
-        return nombre
-
-    while True:
-        nombre = simpledialog.askstring(
-            "Bienvenido a Jarvis",
-            "¿Cómo querés que te llame?",
-            parent=raiz,
-        )
-        if nombre is None:
-            return ""
-        nombre = nombre.strip()
-        if not nombre:
-            messagebox.showwarning(
-                config.NOMBRE,
-                "Escribí un nombre o elegí Cancelar para continuar sin guardarlo.",
-                parent=raiz,
-            )
-            continue
-        if len(nombre) > 60:
-            messagebox.showwarning(
-                config.NOMBRE,
-                "El nombre puede tener como máximo 60 caracteres.",
-                parent=raiz,
-            )
-            continue
-        try:
-            return preferencias_usuario.guardar_nombre_usuario(ruta, nombre)
-        except OSError as error:
-            messagebox.showerror(
-                config.NOMBRE,
-                f"No pude guardar tu nombre: {error}",
-                parent=raiz,
-            )
-            return ""
+        return ""
 
 
 def main():
@@ -3964,12 +4417,10 @@ def main():
         )
         raiz.destroy()
         return
-    config.NOMBRE_USUARIO = _solicitar_nombre_usuario(raiz)
+    config.NOMBRE_USUARIO = _cargar_nombre_usuario()
     lanzador = Lanzador(raiz)
     lanzador._candado = candado  # se mantiene abierto mientras viva el programa
-    if config.INICIO_AUTOMATICO:
-        if not args.background:
-            raiz.after(300, lanzador.abrir_hud_inicial)
+    if config.INICIO_AUTOMATICO and args.background:
         raiz.after(500, lanzador.iniciar_por_activacion)
     else:
         raiz.after(300, lanzador.abrir_hud_inicial)

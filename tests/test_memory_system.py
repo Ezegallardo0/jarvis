@@ -50,6 +50,14 @@ class MemorySystemTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 self.store.agregar(secreto, categoria="perfil")
 
+    def test_bloquea_datos_sensibles_al_modificar_titulo(self):
+        guardado = self.store.agregar("Prefiero Python", categoria="preferencias")
+        with self.assertRaises(ValueError):
+            self.store.actualizar(
+                guardado["recuerdo"]["id"],
+                titulo="sk-1234567890abcdef1234567890",
+            )
+
     def test_detecta_duplicados_y_contradicciones(self):
         r1 = self.store.agregar("Prefiero respuestas breves y directas", categoria="preferencias", titulo="Estilo")
         self.assertEqual(r1["estado"], "creado")

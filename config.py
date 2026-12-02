@@ -9,7 +9,7 @@ from pathlib import Path
 NOMBRE = "Jarvis"
 NOMBRE_USUARIO = ""
 
-# Palabras que activan al asistente (Whisper a veces transcribe distinto)
+# Palabras que activan al asistente.
 PALABRAS_ACTIVACION = ["jarvis", "yarvis", "jarbis", "charvis", "jarvi"]
 
 # --- Cerebro (Ollama) ---
@@ -67,7 +67,6 @@ CARTESIA_VOICE_ID = os.environ.get("CARTESIA_VOICE_ID", "").strip()
 VOLUMEN_VOZ = 100
 VELOCIDAD_VOZ = 100
 PIPER_MODELO_VOZ = "es_MX-claude-high"
-WHISPER_MODELO = "base"   # tiny / base / small / medium (más grande = más preciso y lento)
 IDIOMA = "es"
 VENTANA_CONVERSACION_SEG = 6   # tras responder, escucha seguimiento sin decir "Jarvis"
 INICIO_AUTOMATICO = False
@@ -97,6 +96,14 @@ SPOTIFY_REDIRECT_URI = "http://127.0.0.1:8888/callback"
 # --- Datos y seguridad ---
 CARPETA_DATOS = Path(os.environ.get("JARVIS_DATA_DIR", str(Path.home() / ".jarvis"))).expanduser()
 CARPETA_MODELOS = Path(os.environ.get("JARVIS_MODELS_DIR", str(CARPETA_DATOS / "models"))).expanduser()
+SHERPA_MODEL_NAME = "sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06"
+SHERPA_MODEL_DIR = Path(
+    os.environ.get(
+        "JARVIS_SHERPA_MODEL_DIR",
+        str(CARPETA_MODELOS / SHERPA_MODEL_NAME),
+    )
+).expanduser()
+SHERPA_NUM_THREADS = 2
 # Solo podrá buscar, leer y modificar archivos dentro de estas carpetas.
 CARPETAS_PERMITIDAS = [Path.home()]
 

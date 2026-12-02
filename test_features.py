@@ -182,6 +182,142 @@ class MotorLocalTests(unittest.TestCase):
         self.assertEqual(estado["herramientas"], ["hora_actual"])
 
 
+class MessageAndToolSafetyTests(unittest.TestCase):
+    def crear_lanzador(self):
+        lanzador = launcher.Lanzador.__new__(launcher.Lanzador)
+        lanzador.pedidos = queue.Queue()
+        lanzador._pedidos_lock = threading.Lock()
+        lanzador._respuesta_lista = threading.Event()
+        lanzador._pedido_en_curso = False
+        lanzador.active_chat_id = "chat-actual"
+        lanzador._mensajes_lock = threading.Lock()
+        lanzador._mensajes_estado = {}
+        lanzador._accion_pendiente = None
+        return lanzador
+
+    def test_un_mensaje_de_voz_con_el_mismo_id_se_encola_una_sola_vez(self):
+        lanzador = self.crear_lanzador()
+        with mock.patch.object(tools, "reiniciar_detencion"):
+            lanzador._encolar_pedido("Hola", "voz", solicitud_id="voice-1")
+            lanzador._encolar_pedido("Hola", "voz", solicitud_id="voice-1")
+            lanzador._encolar_pedido("Hola", "voz", solicitud_id="voice-2")
+
+        self.assertEqual(lanzador.pedidos.qsize(), 2)
+
+    def test_un_mensaje_escrito_con_el_mismo_id_se_encola_una_sola_vez(self):
+        lanzador = self.crear_lanzador()
+        with mock.patch.object(tools, "reiniciar_detencion"):
+            lanzador._encolar_pedido("Hola", "texto", solicitud_id="text-1")
+            lanzador._encolar_pedido("Hola", "texto", solicitud_id="text-1")
+
+        self.assertEqual(lanzador.pedidos.qsize(), 1)
+
+    def test_mensaje_vacio_no_se_encola_ni_reinicia_herramientas(self):
+        lanzador = self.crear_lanzador()
+        with mock.patch.object(tools, "reiniciar_detencion") as reiniciar:
+            aceptado = lanzador._encolar_pedido("  ", "voz")
+
+        self.assertFalse(aceptado)
+        self.assertTrue(lanzador.pedidos.empty())
+        reiniciar.assert_not_called()
+
+    def test_ok_y_si_sin_accion_pendiente_no_ejecutan_herramientas(self):
+        with (
+            mock.patch.object(tools, "ejecutar") as ejecutar,
+            mock.patch.object(tools, "permiso_control_pc", return_value=True),
+        ):
+            for solicitud_id, texto in (("ack-ok", "Ok"), ("ack-si", "Sí")):
+                with core_engine.contexto_solicitud(
+                    solicitud_id, "texto", texto, "chat-actual"
+                ):
+                    resultado = core_engine.ejecutar_herramienta(
+                        "abrir_aplicacion", {"nombre": "calculadora"}
+                    )
+                self.assertIn("no solicita una acción", resultado)
+
+        ejecutar.assert_not_called()
+
+    def test_si_confirma_solo_la_accion_pendiente_del_chat_actual(self):
+        lanzador = self.crear_lanzador()
+        with mock.patch.object(
+            tools, "resolver_aplicacion", return_value="calculadora"
+        ):
+            lanzador._guardar_accion_pendiente(
+                "¿Querés que abra la calculadora?", "assistant-1", "chat-actual"
+            )
+        pendiente = lanzador._consumir_accion_pendiente("Sí", "chat-actual")
+
+        with (
+            mock.patch.object(tools, "ejecutar", return_value="Abriendo.") as ejecutar,
+            mock.patch.object(tools, "permiso_control_pc", return_value=True),
+        ):
+            with core_engine.contexto_solicitud(
+                "confirmation-1", "texto", "Sí", "chat-actual"
+            ):
+                core_engine.ejecutar_herramienta(
+                    pendiente["herramienta"],
+                    pendiente["argumentos"],
+                    confirmacion_previa=True,
+                )
+
+        ejecutar.assert_called_once_with(
+            "abrir_aplicacion",
+            {"nombre": "calculadora"},
+            confirmacion_previa=True,
+        )
+
+    def test_abrir_calculadora_resuelve_la_herramienta_correcta(self):
+        with (
+            mock.patch.object(
+                tools, "resolver_aplicacion", return_value="calculadora"
+            ),
+            mock.patch.object(
+                tools, "ejecutar", return_value="Abriendo calculadora."
+            ) as ejecutar,
+        ):
+            resultado = core_engine.procesar_comando_local(
+                "Abrí la calculadora"
+            )
+
+        self.assertEqual(resultado.intencion, "OPEN_APPLICATION")
+        ejecutar.assert_called_once_with(
+            "abrir_aplicacion", {"nombre": "calculadora"}
+        )
+
+    def test_un_tool_call_no_se_ejecuta_dos_veces_para_el_mismo_mensaje(self):
+        with (
+            mock.patch.object(tools, "ejecutar", return_value="Abriendo.") as ejecutar,
+            mock.patch.object(tools, "permiso_control_pc", return_value=True),
+        ):
+            with core_engine.contexto_solicitud(
+                "tool-once-1", "texto", "Abrí la calculadora"
+            ):
+                primera = core_engine.ejecutar_herramienta(
+                    "abrir_aplicacion", {"nombre": "calculadora"}
+                )
+                segunda = core_engine.ejecutar_herramienta(
+                    "abrir_aplicacion", {"nombre": "calculadora"}
+                )
+
+        self.assertEqual(primera, "Abriendo.")
+        self.assertIn("ya fue procesada", segunda)
+        ejecutar.assert_called_once()
+
+    def test_confirmacion_no_se_reutiliza_en_otra_conversacion(self):
+        lanzador = self.crear_lanzador()
+        lanzador._accion_pendiente = {
+            "herramienta": "abrir_aplicacion",
+            "argumentos": {"nombre": "calculadora"},
+            "solicitud_id": "assistant-old",
+            "chat_id": "chat-anterior",
+        }
+
+        accion = lanzador._consumir_accion_pendiente("Sí", "chat-nuevo")
+
+        self.assertIsNone(accion)
+        self.assertIsNone(lanzador._accion_pendiente)
+
+
 class FileIntelligenceTests(unittest.TestCase):
     @staticmethod
     def zip_bytes(miembros):
@@ -311,7 +447,158 @@ class FileIntelligenceTests(unittest.TestCase):
         self.assertTrue(resultado.advertencias)
 
 
+class SpeechPipelineTests(unittest.TestCase):
+    def test_dispositivo_predeterminado_prevalece_sobre_api_mme(self):
+        dispositivos = [
+            {"name": "Micrófono", "hostapi": 0, "max_input_channels": 1},
+            {"name": "Micrófono", "hostapi": 1, "max_input_channels": 1},
+        ]
+        hostapis = [
+            {"name": "MME"},
+            {"name": "Windows WASAPI"},
+        ]
+        sd = mock.Mock()
+        sd.query_devices.return_value = dispositivos
+        sd.query_hostapis.return_value = hostapis
+        sd.default.device = (1, 0)
+
+        candidatos = voice.Oido._candidatos_microfono_con(sd)
+
+        self.assertEqual(candidatos, [1, 0])
+
+    def test_ganancia_de_captura_se_aplica_al_audio_de_sherpa(self):
+        import numpy as np
+
+        oido = voice.Oido.__new__(voice.Oido)
+        oido.np = np
+        oido.frecuencia = voice.SR
+        oido.reconocedor = mock.Mock()
+        audio = np.array([0.1, -0.2], dtype=np.float32)
+
+        oido._aceptar_bloque("stream", audio, ganancia=2.0)
+
+        aceptado = oido.reconocedor.accept_audio.call_args.args[1]
+        np.testing.assert_allclose(aceptado, [0.2, -0.4])
+
+    def test_escucha_continua_mantiene_abierto_el_stream_entre_esperas(self):
+        oido = voice.Oido.__new__(voice.Oido)
+        oido.pausar_escucha = threading.Event()
+        oido.bloqueo_audio = threading.Lock()
+        oido.grabar_frase = mock.Mock(return_value=object())
+        oido.transcribir = mock.Mock(return_value="hola")
+
+        self.assertEqual(oido.escuchar_continuo(), "hola")
+
+        oido.grabar_frase.assert_called_once_with()
+
+    def test_reproduccion_tts_se_serializa_entre_respuestas(self):
+        lanzador = launcher.Lanzador.__new__(launcher.Lanzador)
+        lanzador._tts_lock = threading.Lock()
+        lanzador.bus = mock.Mock()
+        lanzador.oido = None
+        lanzador.live_silenciado = False
+        lanzador.modo = "texto"
+        lanzador.cerrando = threading.Event()
+        lanzador.elevenlabs_api_key = ""
+        lanzador.cartesia_api_key = ""
+        activos = []
+        max_activos = []
+        estado_lock = threading.Lock()
+
+        def simular_voz(_texto, **_kwargs):
+            with estado_lock:
+                ativos = len(activos) + 1
+                activos.append(ativos)
+                max_activos.append(len(activos))
+            time.sleep(0.02)
+            with estado_lock:
+                activos.pop()
+
+        with (
+            mock.patch.object(config, "VOZ_SILENCIADA", False),
+            mock.patch.object(voice, "hablar", side_effect=simular_voz),
+        ):
+            hilos = [
+                threading.Thread(target=lanzador._hablar, args=(texto,))
+                for texto in ("respuesta uno", "respuesta dos")
+            ]
+            for hilo in hilos:
+                hilo.start()
+            for hilo in hilos:
+                hilo.join()
+
+        self.assertEqual(max(max_activos), 1)
+
+    def test_herramientas_de_memoria_permiten_guardado_y_actualizacion_proactivos(self):
+        self.assertFalse(tools.HERRAMIENTAS["guardar_en_memoria"]["confirmar_siempre"])
+        self.assertFalse(tools.HERRAMIENTAS["actualizar_memoria"]["confirmar_siempre"])
+        self.assertTrue(tools.HERRAMIENTAS["eliminar_memoria"]["confirmar_siempre"])
+
+
 class CicloDeConexionTests(unittest.TestCase):
+    def test_arranque_abrir_hud_y_iniciar_modo_voz(self):
+        lanzador = launcher.Lanzador.__new__(launcher.Lanzador)
+        lanzador.asistente_activo = False
+        lanzador._abrir_hud = mock.Mock(return_value=True)
+        lanzador.iniciar = mock.Mock(return_value=True)
+        lanzador._mostrar_ajustes_desde_hud = mock.Mock()
+
+        lanzador.abrir_hud_inicial()
+
+        self.assertTrue(lanzador._saludo_inicio_pendiente)
+        lanzador._abrir_hud.assert_called_once_with(inicial=True)
+        lanzador.iniciar.assert_called_once_with()
+
+    def test_saludo_inicial_pide_nombre_una_vez_y_lo_guarda(self):
+        lanzador = launcher.Lanzador.__new__(launcher.Lanzador)
+        lanzador.cerrando = threading.Event()
+        lanzador._agregar_mensaje = mock.Mock()
+        lanzador._hablar = mock.Mock(return_value=None)
+        lanzador._estado = mock.Mock()
+        oido = mock.Mock()
+        oido.grabar_frase.return_value = b"audio"
+        oido.transcribir.return_value = "Eze."
+
+        with tempfile.TemporaryDirectory() as carpeta:
+            with (
+                mock.patch.object(config, "CARPETA_DATOS", Path(carpeta)),
+                mock.patch.object(config, "NOMBRE_USUARIO", ""),
+            ):
+                lanzador._saludar_al_iniciar(oido)
+                lanzador._saludar_al_iniciar(oido)
+
+                self.assertEqual(
+                    launcher.preferencias_usuario.cargar_nombre_usuario(
+                        Path(carpeta) / "preferencias_usuario.json"
+                    ),
+                    "Eze",
+                )
+
+        self.assertEqual(
+            lanzador._hablar.call_args_list,
+            [
+                mock.call("Hola. ¿Cómo te gustaría que te llame?"),
+                mock.call("Mucho gusto, Eze. Estoy listo para ayudarte."),
+            ],
+        )
+        oido.grabar_frase.assert_called_once_with(espera_max=15, max_seg=8)
+
+    def test_nombre_guardado_recibe_un_saludo_breve_sin_pedirlo(self):
+        lanzador = launcher.Lanzador.__new__(launcher.Lanzador)
+        lanzador.cerrando = threading.Event()
+        lanzador._agregar_mensaje = mock.Mock()
+        lanzador._hablar = mock.Mock(return_value=None)
+        lanzador._estado = mock.Mock()
+        oido = mock.Mock()
+
+        with mock.patch.object(config, "NOMBRE_USUARIO", "Eze"):
+            lanzador._saludar_al_iniciar(oido)
+
+        lanzador._hablar.assert_called_once_with(
+            "Hola, Eze. Estoy listo para ayudarte."
+        )
+        oido.grabar_frase.assert_not_called()
+
     def test_iniciar_no_requiere_clave_de_ia_para_activar_el_core(self):
         lanzador = launcher.Lanzador.__new__(launcher.Lanzador)
         lanzador.asistente_activo = False
@@ -352,6 +639,8 @@ class CicloDeConexionTests(unittest.TestCase):
             mock.patch.object(core_engine, "procesar_comando_local", side_effect=resolver_local),
             mock.patch.object(voice, "Oido", return_value=mock.Mock()),
             mock.patch.object(voice, "cambiar_modo_silencio", return_value=None),
+            mock.patch.object(config, "USAR_VOZ", True),
+            mock.patch.object(config, "VOZ_SILENCIADA", False),
             mock.patch.object(tools, "NOTIFICAR"),
             mock.patch.object(tools, "CONFIRMAR"),
         ):
@@ -365,9 +654,11 @@ class CicloDeConexionTests(unittest.TestCase):
                 for llamada in lanzador._agregar_mensaje.call_args_list
             )
         )
+        lanzador._hablar.assert_any_call("Son las 12.")
 
     def test_texto_y_voz_comparten_el_mismo_cerebro_y_contexto(self):
         lanzador = self.crear_lanzador()
+        lanzador.modo = "texto"
         lanzador.pedidos.put(
             ("consulta desde texto", "texto", None, "hud-contexto-1")
         )
@@ -393,6 +684,8 @@ class CicloDeConexionTests(unittest.TestCase):
             mock.patch.object(core_engine, "procesar_comando_local", return_value=None),
             mock.patch.object(voice, "Oido", return_value=mock.Mock()),
             mock.patch.object(voice, "cambiar_modo_silencio", return_value=None),
+            mock.patch.object(config, "USAR_VOZ", True),
+            mock.patch.object(config, "VOZ_SILENCIADA", False),
             mock.patch.object(tools, "NOTIFICAR"),
             mock.patch.object(tools, "CONFIRMAR"),
         ):
@@ -418,6 +711,14 @@ class CicloDeConexionTests(unittest.TestCase):
                 and llamada.kwargs.get("solicitud_id") == "hud-contexto-1"
                 for llamada in lanzador._agregar_mensaje.call_args_list
             )
+        )
+        self.assertIn(
+            mock.call("Respuesta con 1 turno(s)."),
+            lanzador._hablar.call_args_list,
+        )
+        self.assertIn(
+            mock.call("Respuesta con 2 turno(s)."),
+            lanzador._hablar.call_args_list,
         )
 
     def test_error_del_proveedor_se_muestra_y_no_detiene_el_asistente(self):
@@ -556,11 +857,13 @@ class CicloDeConexionTests(unittest.TestCase):
         lanzador._mostrar_hud_al_despertar = mock.Mock()
         lanzador.oido = mock.Mock()
         lanzador.oido.esperar_activacion.return_value = "qué hora es"
+        lanzador.oido.ultima_transcripcion_id = "transcripcion-activacion-1"
         lanzador.oido.escuchar_continuo.side_effect = lambda: (
             lanzador.cerrando.set() or ""
         )
-        def encolar(pedido, origen):
-            lanzador.pedidos.put((pedido, origen))
+
+        def encolar(pedido, origen, solicitud_id=None):
+            lanzador.pedidos.put((pedido, origen, solicitud_id))
             lanzador._respuesta_lista.set()
 
         lanzador._encolar_pedido = mock.Mock(side_effect=encolar)
@@ -569,6 +872,11 @@ class CicloDeConexionTests(unittest.TestCase):
 
         self.assertEqual(lanzador.modo, "voz")
         self.assertEqual(lanzador.pedidos.get_nowait()[:2], ("qué hora es", "voz"))
+        lanzador._encolar_pedido.assert_called_once_with(
+            "qué hora es",
+            "voz",
+            solicitud_id="transcripcion-activacion-1",
+        )
         lanzador.raiz.after.assert_called_once_with(
             0, lanzador._mostrar_hud_al_despertar
         )
@@ -700,14 +1008,14 @@ class CicloDeConexionTests(unittest.TestCase):
 
 
 class PermisosYVozTests(unittest.TestCase):
-    def test_perfil_rapido_migra_ajustes_anteriores_sin_cambiar_el_proveedor(self):
+    def test_seleccion_de_voz_se_conserva_al_cargar_ajustes(self):
         with tempfile.TemporaryDirectory() as carpeta:
             ruta = Path(carpeta) / "dispositivos_audio.json"
             ruta.write_text(
                 json.dumps({
                     "proveedor": "cloudflare",
                     "modelo_ollama": "qwen2.5:7b",
-                    "modelo_whisper": "small",
+                    "sherpa_model_dir": str(config.SHERPA_MODEL_DIR),
                     "modo_ensemble": "auto",
                     "estrategia_ensemble": "mejor",
                 }),
@@ -718,8 +1026,245 @@ class PermisosYVozTests(unittest.TestCase):
 
         self.assertEqual(seleccion[2], "cloudflare")
         self.assertEqual(seleccion[8], "qwen2.5:3b")
-        self.assertEqual(seleccion[14], "base")
+        self.assertEqual(seleccion[14], str(config.SHERPA_MODEL_DIR))
         self.assertEqual(seleccion[21], "rapido")
+        self.assertEqual(len(seleccion), 28)
+
+    def test_sherpa_carga_modelo_una_sola_vez_por_ruta(self):
+        import sherpa_stt
+
+        with tempfile.TemporaryDirectory() as carpeta:
+            for nombre in sherpa_stt.MODEL_FILES:
+                (Path(carpeta) / nombre).touch()
+            modelo = mock.Mock()
+            backend = mock.Mock()
+            backend.OnlineRecognizer.from_transducer.return_value = modelo
+            with (
+                mock.patch.dict("sys.modules", {"sherpa_onnx": backend}),
+                mock.patch.object(sherpa_stt, "_RECOGNIZER", None),
+                mock.patch.object(sherpa_stt, "_RECOGNIZER_KEY", None),
+            ):
+                primero = sherpa_stt.SherpaStreamingRecognizer(carpeta)
+                segundo = sherpa_stt.SherpaStreamingRecognizer(carpeta)
+
+        self.assertIs(primero.recognizer, modelo)
+        self.assertIs(segundo.recognizer, modelo)
+        backend.OnlineRecognizer.from_transducer.assert_called_once()
+
+    def test_sherpa_falla_claramente_si_falta_el_modelo(self):
+        import sherpa_stt
+
+        with tempfile.TemporaryDirectory() as carpeta:
+            with self.assertRaisesRegex(
+                sherpa_stt.SherpaSTTError, "download_sherpa_model.py"
+            ):
+                sherpa_stt.SherpaStreamingRecognizer(carpeta)
+
+    def test_sherpa_no_carga_un_segundo_modelo_en_el_mismo_proceso(self):
+        import sherpa_stt
+
+        recognizer = mock.Mock()
+        with (
+            mock.patch.object(sherpa_stt, "_RECOGNIZER", recognizer),
+            mock.patch.object(sherpa_stt, "_RECOGNIZER_KEY", (Path("modelo-a"), 2)),
+            tempfile.TemporaryDirectory() as carpeta,
+        ):
+            with self.assertRaisesRegex(
+                sherpa_stt.SherpaSTTError, "Reiniciá Jarvis"
+            ):
+                sherpa_stt.SherpaStreamingRecognizer(carpeta)
+
+    def test_sherpa_cerrar_libera_el_reconocedor_compartido(self):
+        import sherpa_stt
+
+        modelo = mock.Mock()
+        reconocedor = sherpa_stt.SherpaStreamingRecognizer.__new__(
+            sherpa_stt.SherpaStreamingRecognizer
+        )
+        reconocedor.recognizer = modelo
+        with (
+            mock.patch.object(sherpa_stt, "_RECOGNIZER", modelo),
+            mock.patch.object(sherpa_stt, "_RECOGNIZER_KEY", (Path("modelo"), 2)),
+        ):
+            reconocedor.close()
+            self.assertIsNone(sherpa_stt._RECOGNIZER)
+            self.assertIsNone(sherpa_stt._RECOGNIZER_KEY)
+
+    def test_sherpa_transcribe_por_bloques_y_finaliza(self):
+        import sherpa_stt
+
+        reconocedor = sherpa_stt.SherpaStreamingRecognizer.__new__(
+            sherpa_stt.SherpaStreamingRecognizer
+        )
+        recognizer = mock.Mock()
+        stream = mock.Mock()
+        recognizer.create_stream.return_value = stream
+        recognizer.is_ready.return_value = False
+        recognizer.get_result.return_value = mock.Mock(text="Hola Jarvis")
+        reconocedor.recognizer = recognizer
+
+        flujo = reconocedor.create_stream()
+        reconocedor.accept_audio(flujo, [0.1, 0.2])
+        texto = reconocedor.finish_stream(flujo)
+
+        self.assertEqual(texto, "Hola Jarvis")
+        stream.accept_waveform.assert_called_once_with(16000, [0.1, 0.2])
+        stream.input_finished.assert_called_once_with()
+        recognizer.decode_stream.assert_not_called()
+
+    def test_sherpa_envuelve_fallos_del_stream_con_un_error_claro(self):
+        import sherpa_stt
+
+        reconocedor = sherpa_stt.SherpaStreamingRecognizer.__new__(
+            sherpa_stt.SherpaStreamingRecognizer
+        )
+        reconocedor.recognizer = mock.Mock()
+        reconocedor.recognizer.create_stream.side_effect = RuntimeError(
+            "backend unavailable"
+        )
+
+        with self.assertRaisesRegex(
+            sherpa_stt.SherpaSTTError, "backend unavailable"
+        ):
+            reconocedor.create_stream()
+
+        flujo = mock.Mock()
+        flujo.accept_waveform.side_effect = RuntimeError("decode failed")
+        with self.assertRaisesRegex(
+            sherpa_stt.SherpaSTTError, "decode failed"
+        ):
+            reconocedor.accept_audio(flujo, [0.1])
+
+        flujo = mock.Mock()
+        flujo.input_finished.side_effect = RuntimeError("finalize failed")
+        with self.assertRaisesRegex(
+            sherpa_stt.SherpaSTTError, "finalize failed"
+        ):
+            reconocedor.finish_stream(flujo)
+
+    def test_listener_no_encola_una_transcripcion_vacia(self):
+        lanzador = launcher.Lanzador.__new__(launcher.Lanzador)
+        lanzador.cerrando = threading.Event()
+        lanzador.modo = "voz"
+        lanzador._modo_lock = threading.Lock()
+        lanzador.oido = mock.Mock()
+        lanzador.oido.escuchar_continuo.side_effect = (
+            lambda: (lanzador.cerrando.set(), "")[1]
+        )
+        lanzador._encolar_pedido = mock.Mock()
+
+        lanzador._escuchar(None)
+
+        lanzador._encolar_pedido.assert_not_called()
+
+    def test_listener_propaga_el_id_de_transcripcion_para_deduplicar(self):
+        lanzador = launcher.Lanzador.__new__(launcher.Lanzador)
+        lanzador.cerrando = threading.Event()
+        lanzador.modo = "voz"
+        lanzador._modo_lock = threading.Lock()
+        lanzador.oido = mock.Mock()
+        lanzador.oido.ultima_transcripcion_id = "transcripcion-1"
+        lanzador.oido.escuchar_continuo.return_value = "Abrí la calculadora"
+        lanzador._respuesta_lista = mock.Mock()
+        lanzador._respuesta_lista.wait.side_effect = (
+            lambda _timeout: (lanzador.cerrando.set(), True)[1]
+        )
+        lanzador._encolar_pedido = mock.Mock()
+
+        lanzador._escuchar(None)
+
+        lanzador._encolar_pedido.assert_called_once_with(
+            "Abrí la calculadora",
+            "voz",
+            solicitud_id="transcripcion-1",
+        )
+
+    def test_listener_reporta_fallo_de_sherpa_sin_detener_el_chat(self):
+        import sherpa_stt
+
+        lanzador = launcher.Lanzador.__new__(launcher.Lanzador)
+        lanzador.cerrando = threading.Event()
+        lanzador.modo = "voz"
+        lanzador._modo_lock = threading.Lock()
+        oido = lanzador.oido = mock.Mock()
+        oido.escuchar_continuo.side_effect = sherpa_stt.SherpaSTTError(
+            "falló la decodificación"
+        )
+        lanzador._agregar_mensaje = mock.Mock()
+        lanzador._publicar_info = mock.Mock()
+        lanzador._estado = mock.Mock()
+
+        lanzador._escuchar(None)
+
+        self.assertIsNone(lanzador.oido)
+        oido.cerrar.assert_called_once_with()
+        lanzador._agregar_mensaje.assert_called_once()
+        self.assertIn(
+            "El chat de texto sigue disponible",
+            lanzador._agregar_mensaje.call_args.args[1],
+        )
+        self.assertIn(
+            "Reconocimiento local detenido",
+            lanzador._estado.call_args.args[0],
+        )
+
+    def test_transcripcion_vacia_no_intenta_reconocer(self):
+        oido = voice.Oido.__new__(voice.Oido)
+        self.assertEqual(oido.transcribir(None), "")
+
+    def test_resultado_streaming_se_reutiliza_sin_decodificar_dos_veces(self):
+        oido = voice.Oido.__new__(voice.Oido)
+        oido.ultima_transcripcion_id = None
+        oido._audio_transcripcion_stream = object()
+        oido._texto_transcripcion_stream = "Abrí la calculadora"
+        oido.reconocedor = mock.Mock()
+
+        resultado = oido.transcribir(oido._audio_transcripcion_stream)
+
+        self.assertEqual(resultado, "Abrí la calculadora")
+        oido.reconocedor.create_stream.assert_not_called()
+
+    def test_captura_vad_alimenta_stream_y_entrega_solo_el_final(self):
+        import numpy as np
+
+        oido = voice.Oido.__new__(voice.Oido)
+        oido.np = np
+        oido.pausar_escucha = threading.Event()
+        oido.frecuencia = voice.SR
+        oido.dispositivo = 0
+        oido.ruido_ambiente = 0.00025
+        oido.umbral = 0.0003
+        oido.reconocedor = mock.Mock()
+        oido.reconocedor.create_stream.return_value = mock.Mock()
+        oido.reconocedor.finish_stream.return_value = "Hola Jarvis"
+        oido.ultima_transcripcion_id = None
+
+        class InputStream:
+            def __init__(self):
+                voz = np.full((1600, 1), 0.01, dtype=np.float32)
+                silencio = np.zeros((1600, 1), dtype=np.float32)
+                self.bloques = iter([voz, voz] + [silencio] * 8)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def read(self, _cantidad):
+                return next(self.bloques), False
+
+        oido.sd = mock.Mock()
+        oido.sd.InputStream.side_effect = lambda **_kwargs: InputStream()
+
+        audio = oido.grabar_frase()
+        resultado = oido.transcribir(audio)
+
+        self.assertEqual(resultado, "Hola Jarvis")
+        oido.reconocedor.create_stream.assert_called_once_with()
+        self.assertEqual(oido.reconocedor.accept_audio.call_count, 10)
+        oido.reconocedor.finish_stream.assert_called_once()
+
     def test_umbral_de_voz_admite_habla_baja_sobre_ruido_ambiente(self):
         ruido_ambiente = 0.00816
         nivel_habla = 0.010399

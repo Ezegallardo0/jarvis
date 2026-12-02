@@ -189,7 +189,7 @@ def _validar_argumentos_herramienta(herramienta, args):
     return None
 
 
-def ejecutar(nombre, args):
+def ejecutar(nombre, args, *, confirmacion_previa=False):
     h = HERRAMIENTAS.get(nombre)
     if not h:
         return f"Herramienta desconocida: {nombre}"
@@ -223,7 +223,7 @@ def ejecutar(nombre, args):
         registrar_accion(nombre, "iniciada")
     except OSError as error:
         return f"No ejecuté {nombre}: no pude guardar el registro de acciones ({error})."
-    if h.get("confirmar_siempre"):
+    if h.get("confirmar_siempre") and not confirmacion_previa:
         try:
             texto = h.get("texto_confirmacion")
             texto = texto(**args) if callable(texto) else texto
@@ -2338,11 +2338,6 @@ def eliminar_automatizacion(task_id):
         },
     },
     ["dato"],
-    confirmar=True,
-    confirmar_siempre=True,
-    texto_confirmacion=lambda dato="", categoria="perfil", **_: (
-        f"Voy a guardar en tu memoria ({categoria}): «{dato[:120]}». ¿Confirmás?"
-    ),
 )
 def guardar_en_memoria(
     dato,
@@ -2411,9 +2406,6 @@ def consultar_memoria(consulta="", categoria="", proyecto="", limite=10):
         "fecha_limite": {"type": "string", "description": "Fecha límite (YYYY-MM-DD)"},
     },
     ["id_recuerdo"],
-    confirmar=True,
-    confirmar_siempre=True,
-    texto_confirmacion=lambda id_recuerdo=0, **_: f"Voy a actualizar el recuerdo #{id_recuerdo}. ¿Confirmás?",
 )
 def actualizar_memoria(
     id_recuerdo,
@@ -2469,9 +2461,6 @@ def eliminar_memoria(id_recuerdo):
         "tareas_pendientes": {"type": "string", "description": "Tareas pendientes resumidas"},
     },
     ["nombre", "descripcion"],
-    confirmar=True,
-    confirmar_siempre=True,
-    texto_confirmacion=lambda nombre="", **_: f"Voy a guardar el proyecto «{nombre}» en memoria. ¿Confirmás?",
 )
 def guardar_proyecto_memoria(
     nombre,
@@ -2507,9 +2496,6 @@ def guardar_proyecto_memoria(
         "proyecto": {"type": "string", "description": "Proyecto relacionado opcional"},
     },
     ["titulo"],
-    confirmar=True,
-    confirmar_siempre=True,
-    texto_confirmacion=lambda titulo="", **_: f"Voy a guardar la tarea «{titulo}» en memoria. ¿Confirmás?",
 )
 def guardar_tarea_memoria(
     titulo,
