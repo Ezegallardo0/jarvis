@@ -534,6 +534,9 @@ body[data-live-state="error"] .live-reactor{border-color:var(--rd);box-shadow:0 
 }
 .hud-mic-btn:hover{transform:scale(1.08);box-shadow:0 0 26px var(--cy)}
 .hud-mic-btn svg{width:20px;height:20px;fill:currentColor}
+.hud-mic-btn.paused{background:linear-gradient(145deg,#8a6b3f,#604426);border-color:#d6aa70;box-shadow:0 0 14px rgba(214,170,112,.16)}
+.voice-command-status.paused{color:#d2b88e}
+.voice-command-status.paused .status-pulsing-dot{background:#d6aa70;box-shadow:0 0 8px rgba(214,170,112,.45);animation:none}
 
 .voice-command-status{
   min-height:44px;flex:1;display:flex;align-items:center;justify-content:center;gap:10px;
@@ -1179,6 +1182,35 @@ body[data-estado="respondiendo"] .nucleo,body[data-estado="respondiendo"] .halo{
 #modal h2{font:600 11px var(--f-mono);letter-spacing:.16em;color:#a8dfef}
 #modal button{border-radius:9px}
 #modal button.pri{background:linear-gradient(135deg,#f1c47f,#dba95f);color:#1d170d;border-color:transparent}
+#exit-modal{
+  position:fixed;inset:0;z-index:140;display:none;place-items:center;padding:20px;
+  background:rgba(1,6,12,.78);backdrop-filter:blur(18px)
+}
+#exit-modal.abierto{display:grid}
+.exit-card{
+  width:min(440px,92vw);padding:30px;border:1px solid rgba(108,192,220,.3);
+  border-radius:22px;text-align:center;background:linear-gradient(145deg,rgba(11,30,47,.98),rgba(4,13,22,.99));
+  box-shadow:var(--shadow-deep),0 0 48px rgba(58,160,193,.16)
+}
+.exit-mark{
+  width:52px;height:52px;margin:0 auto 18px;display:grid;place-items:center;border-radius:16px;
+  border:1px solid rgba(255,113,137,.32);background:rgba(255,113,137,.08);color:#ff8298;
+  font:24px var(--f-mono);box-shadow:0 0 24px rgba(255,113,137,.1)
+}
+.exit-card h2{margin-bottom:10px;color:#c5effa;font:600 14px var(--f-mono);letter-spacing:.16em;text-transform:uppercase}
+.exit-card p{margin:0 auto 24px;max-width:340px;color:#93aaba;font-size:12px;line-height:1.7}
+.exit-actions{display:flex;justify-content:center;gap:10px}
+.exit-actions button{
+  min-width:140px;padding:11px 16px;border:1px solid var(--line-soft);border-radius:10px;
+  background:rgba(10,27,42,.72);color:#bdd0db;font:600 10px var(--f-mono);
+  letter-spacing:.08em;cursor:pointer;transition:.2s
+}
+.exit-actions button:hover{border-color:rgba(108,192,220,.5);color:#e5f7fc}
+.exit-actions .exit-confirm{
+  border-color:rgba(255,113,137,.48);background:linear-gradient(135deg,#a84155,#762d40);
+  color:#fff;box-shadow:0 0 18px rgba(255,113,137,.12)
+}
+.exit-actions .exit-confirm:hover{background:linear-gradient(135deg,#bf4d63,#8d354b)}
 #boot{background:radial-gradient(ellipse at center,#0a2031,#030911 68%,#02060b)}
 .boot-title{font:600 25px var(--f-mono);letter-spacing:.3em;color:#a7e5f5;text-shadow:0 0 22px rgba(80,191,225,.28)}
 .boot-card{font-size:10px;color:#83cce0}
@@ -1258,9 +1290,211 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
   #fondo,.scan::after{display:none}
   .reactor-box{filter:none!important}
 }
+
+/* ---------- Rediseño Integral J.A.R.V.I.S. (Sidebar, KPI Strip, Chat Studio, Vistas Inline) ---------- */
+@keyframes view-enter{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:translateY(0)}}
+@media(min-width:1160px){
+  .sidebar{width:214px;padding:18px 12px 14px;align-items:stretch}
+  .sidebar-logo{padding-bottom:14px;margin-bottom:12px}
+  .sidebar-title{font-size:12px;letter-spacing:.26em}
+  .sidebar-sub{font-size:8px;letter-spacing:.18em}
+  .nav-list{gap:5px;align-items:stretch}
+  .nav-item{
+    width:100%;height:42px;padding:0 12px;justify-content:flex-start;gap:11px;border-radius:11px;
+    font-size:12px;font-weight:500;letter-spacing:.03em;color:#93aebf;
+  }
+  .nav-item span{position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:nowrap}
+  .nav-item::after{display:none}
+  .nav-item.active::before{left:-12px;height:22px}
+  .sidebar-footer{justify-content:flex-start;gap:10px;padding:12px 6px 2px}
+  .sidebar-footer-info{position:static;width:auto;height:auto;overflow:visible;clip:auto;display:flex;flex-direction:column;gap:2px}
+  .sidebar-footer-info b{font-size:10px;color:var(--tx)}
+  .sidebar-footer-info small{font-size:9px;color:var(--dim)}
+}
+.dash-kpi-strip{
+  display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;flex-shrink:0;
+}
+.kpi-card{
+  padding:10px 13px;border-radius:12px;
+  background:linear-gradient(145deg,rgba(10,27,43,.78),rgba(5,14,24,.78));
+  border:1px solid var(--line-soft);display:flex;flex-direction:column;gap:3px;min-width:0;
+  transition:border-color .22s var(--ease-ui),transform .22s var(--ease-ui);
+}
+.kpi-card:hover{border-color:rgba(86,190,228,.35);transform:translateY(-1px)}
+.kpi-label{font:600 8px var(--f-mono);letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+.kpi-val{font-size:12px;font-weight:600;color:var(--tx);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.kpi-sub{font-size:10px;color:var(--cy);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.quick-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.quick-chip{
+  padding:6px 10px;border-radius:8px;border:1px solid var(--line-soft);
+  background:rgba(12,35,54,.65);color:var(--tx-sec);font-size:10px;cursor:pointer;
+  transition:all .18s var(--ease-ui);
+}
+.quick-chip:hover{border-color:var(--cy);color:var(--cy-bright);background:rgba(28,84,117,.35)}
+.activity-feed{list-style:none;display:flex;flex-direction:column;gap:5px;max-height:110px;overflow:auto}
+.activity-feed li{font-size:10px;color:var(--tx-sec);padding:4px 7px;border-radius:6px;background:rgba(3,12,21,.45);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Vista Chat Studio (Chats Recientes + Conversación Activa) */
+body[data-view="chat"] .dash-kpi-strip,
+body[data-view="chat"] .hud-col,
+body[data-view="chat"] .reactor-stage{display:none!important}
+body[data-view="chat"] .hud-body{
+  grid-template-columns:minmax(250px,315px) minmax(0,1fr)!important;
+  animation:view-enter .22s var(--ease-ui);
+}
+body[data-view="chat"] .hud-center{
+  display:flex!important;flex-direction:column;min-height:0;height:100%;
+}
+body[data-view="chat"] .chat-panel{flex:1;min-height:0}
+body[data-view="chat"] #chats-modal{
+  display:flex!important;position:static!important;inset:auto!important;
+  background:none!important;backdrop-filter:none!important;padding:0!important;z-index:1!important;
+  min-height:0;height:100%;
+}
+body[data-view="chat"] #chats-modal .chats-panel{
+  width:100%!important;max-width:none!important;height:100%!important;max-height:none!important;
+  border-radius:16px;background:linear-gradient(145deg,rgba(10,27,43,.84),rgba(5,15,26,.86));
+  border:1px solid var(--line-soft);box-shadow:0 12px 32px rgba(0,0,0,.22);padding:14px;
+}
+body[data-view="chat"] #chats-close{display:none}
+.chat-item.activo-chat{border-color:var(--cy)!important;background:rgba(34,116,152,.22)!important}
+
+/* Vistas de Workspace Inline (Memoria, Proyectos, Automatizaciones, Integraciones, Modelos, Configuración) */
+body:not([data-view="inicio"]):not([data-view="asistente"]):not([data-view="chat"]):not([data-view="chats"]) .dash-kpi-strip,
+body:not([data-view="inicio"]):not([data-view="asistente"]):not([data-view="chat"]):not([data-view="chats"]) .hud-body{display:none!important}
+body:not([data-view="inicio"]):not([data-view="asistente"]):not([data-view="chat"]):not([data-view="chats"]) #settings-modal{
+  display:flex!important;position:static!important;inset:auto!important;
+  background:none!important;backdrop-filter:none!important;padding:0!important;z-index:1!important;
+  flex:1;min-height:0;animation:view-enter .22s var(--ease-ui);
+}
+body:not([data-view="inicio"]):not([data-view="chat"]) #settings-modal .panel{
+  width:100%!important;max-width:none!important;height:100%!important;max-height:none!important;
+  border-radius:16px;border:1px solid var(--line-soft);
+  background:linear-gradient(145deg,rgba(9,24,38,.86),rgba(4,12,21,.9));
+}
+body[data-view="memoria"] #settings-modal .panel,
+body[data-view="proyectos"] #settings-modal .panel,
+body[data-view="integraciones"] #settings-modal .panel{
+  grid-template-columns:minmax(0,1fr)!important;
+}
+body[data-view="memoria"] .cfg-sidebar,
+body[data-view="proyectos"] .cfg-sidebar,
+body[data-view="integraciones"] .cfg-sidebar,
+body[data-view="memoria"] .cfg-footer,
+body[data-view="proyectos"] .cfg-footer{display:none!important}
+body[data-view="memoria"] .cfg-content,
+body[data-view="proyectos"] .cfg-content,
+body[data-view="integraciones"] .cfg-content{grid-column:1/-1!important}
+body[data-view="automatizaciones"] .cfg-footer{display:none!important}
+#cfg-cerrar,#cfg-cerrar-bottom{display:none}
+.proj-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px;margin-top:12px}
+.proj-card{
+  padding:14px;border-radius:14px;border:1px solid var(--line-soft);
+  background:linear-gradient(145deg,rgba(11,30,47,.76),rgba(5,14,24,.8));
+  display:flex;flex-direction:column;gap:7px;
+}
+.proj-card-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.proj-card-head h4{font-size:13px;color:var(--cy-bright)}
+.proj-badge{font:600 9px var(--f-mono);padding:3px 7px;border-radius:6px;background:rgba(84,201,241,.14);color:var(--cy);text-transform:uppercase}
+.proj-meta{font-size:11px;color:var(--tx-sec);line-height:1.45}
+.proj-actions{display:flex;gap:6px;margin-top:auto;padding-top:6px}
+@media(max-width:1100px){
+  .dash-kpi-strip{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px){
+  body[data-view="chat"] .hud-body{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:230px minmax(0,1fr)}
+  .dash-kpi-strip{grid-template-columns:1fr}
+}
+
+/* Keep navigation readable at common desktop and tablet widths. */
+.sidebar{
+  width:224px;padding:18px 12px 14px;align-items:stretch;
+}
+.sidebar-logo{width:100%;padding-bottom:14px;margin-bottom:12px}
+.sidebar-navigation{display:flex;flex:1;flex-direction:column;min-width:0;min-height:0}
+.nav-list{width:100%;align-items:stretch;gap:5px}
+.nav-item{
+  width:100%;height:auto;min-height:42px;padding:0 12px;justify-content:flex-start;gap:11px;
+  font-size:12px;font-weight:500;letter-spacing:.03em;
+}
+.nav-item span{
+  position:static;width:auto;height:auto;overflow:visible;clip:auto;white-space:nowrap;
+}
+.nav-item::after{display:none}
+.sidebar-footer{width:100%;justify-content:flex-start;gap:10px;padding:12px 6px 2px}
+.sidebar-footer-info{
+  position:static;width:auto;height:auto;overflow:visible;clip:auto;
+  display:flex;flex-direction:column;gap:2px;
+}
+
+body[data-view="inicio"] #chats-modal,
+body[data-view="inicio"] .hud-center{display:none!important}
+@media(min-width:1181px){
+  body[data-view="inicio"] .hud-body{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:1180px){
+  body[data-view="inicio"] .hud-body{grid-template-columns:minmax(0,1fr)}
+}
+
+body[data-view="asistente"] .dash-kpi-strip,
+body[data-view="asistente"] #chats-modal,
+body[data-view="asistente"] .hud-col{display:none!important}
+body[data-view="asistente"] .hud-body{
+  display:grid!important;grid-template-columns:minmax(0,1fr)!important;min-height:0;overflow:hidden;
+}
+body[data-view="asistente"] .hud-center{
+  display:grid!important;grid-template-rows:minmax(250px,.9fr) minmax(250px,1.1fr);
+  min-height:0;height:100%;
+}
+
+body[data-view="chats"] .dash-kpi-strip,
+body[data-view="chats"] .hud-col,
+body[data-view="chats"] .hud-center{display:none!important}
+body[data-view="chats"] .hud-body{
+  display:flex!important;flex:1;min-height:0;overflow:hidden;
+}
+body[data-view="chats"] #chats-modal{
+  display:flex!important;position:static!important;inset:auto!important;
+  background:none!important;backdrop-filter:none!important;padding:0!important;z-index:1!important;
+  flex:1;min-height:0;height:100%;
+}
+body[data-view="chats"] #chats-modal .chats-panel{
+  width:100%!important;max-width:none!important;height:100%!important;max-height:none!important;
+  border-radius:16px;background:linear-gradient(145deg,rgba(10,27,43,.84),rgba(5,15,26,.86));
+  border:1px solid var(--line-soft);box-shadow:0 12px 32px rgba(0,0,0,.22);padding:14px;
+}
+
+@media(min-width:621px) and (max-width:900px){
+  body{flex-direction:row}
+  .sidebar{width:210px;height:100%;flex-direction:column;align-items:stretch}
+  .sidebar-logo{width:100%;flex-direction:column;text-align:center}
+  .nav-list{flex-direction:column;overflow-x:hidden;overflow-y:auto}
+}
+@media(max-width:620px){
+  body{flex-direction:column}
+  .sidebar{
+    width:100%;height:62px;min-height:62px;flex-direction:row;align-items:center;
+    padding:6px 8px;border-right:0;border-bottom:1px solid var(--line-soft);
+  }
+  .sidebar-logo{width:auto;flex-direction:row;align-items:center;gap:9px;padding:0;margin:0;border:0}
+  .sidebar-navigation{flex-direction:row}
+  .reactor-badge{width:36px;height:36px;margin:0}
+  .reactor-badge-inner{width:21px;height:21px;font-size:10px}
+  .sidebar-title{font-size:8px}
+  .sidebar-sub,.sidebar-footer{display:none}
+  .nav-list{
+    width:100%;flex:1;min-width:0;flex-direction:row;align-items:center;gap:4px;margin-left:8px;
+    overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;
+  }
+  .nav-list::-webkit-scrollbar{display:block;height:4px}
+  .nav-list::-webkit-scrollbar-thumb{background:rgba(86,190,228,.45);border-radius:4px}
+  .nav-item{width:auto;min-width:max-content;height:42px;min-height:42px;flex:0 0 auto;padding:0 8px;gap:5px;font-size:9px}
+  .nav-item span{font-size:9px}
+  .nav-item svg{width:15px;height:15px}
+}
 </style>
 </head>
-<body data-estado="espera">
+<body data-estado="espera" data-view="inicio">
 <canvas id="fondo"></canvas>
 <div class="scan"></div><div class="vignette"></div>
 
@@ -1282,56 +1516,58 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
     <div class="sidebar-sub">CENTRO DE CONTROL</div>
   </div>
 
+  <nav class="sidebar-navigation" aria-label="Navegación principal">
   <ul class="nav-list">
     <li class="nav-item active" id="nav-inicio" role="button" tabindex="0" aria-current="page" aria-label="Inicio" title="Inicio">
       <svg viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></svg>
       <span>Inicio</span>
     </li>
-    <li class="nav-item" id="nav-chat" role="button" tabindex="0" aria-label="Chat" title="Chat">
+    <li class="nav-item" id="nav-asistente" role="button" tabindex="0" aria-label="Asistente" title="Asistente">
+      <svg viewBox="0 0 24 24"><path d="M12 2a2 2 0 0 0-2 2v1.1a7 7 0 0 0-4 6.3V14a4 4 0 0 0 4 4h4a4 4 0 0 0 4-4v-2.6a7 7 0 0 0-4-6.3V4a2 2 0 0 0-2-2Zm-4 9a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm6 0a1 1 0 1 1 2 0 1 1 0 0 1-2 0Zm-5 4h6v1H9zM8 20h8v2H8z"/></svg>
+      <span>Asistente</span>
+    </li>
+    <li class="nav-item" id="nav-chat" role="button" tabindex="0" aria-label="Chat y conversaciones recientes" title="Chat">
       <svg viewBox="0 0 24 24"><path d="M20 3H4a2 2 0 0 0-2 2v16l4-4h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Zm-2 10H6v-2h12v2Zm0-4H6V7h12v2Z"/></svg>
       <span>Chat</span>
     </li>
     <li class="nav-item" id="nav-chats" role="button" tabindex="0" aria-label="Chats recientes" title="Chats recientes">
-      <svg viewBox="0 0 24 24"><path d="M4 3h16a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2h-9l-5 3v-3H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 5v2h12V8H6Zm0 5v2h9v-2H6Z"/></svg>
+      <svg viewBox="0 0 24 24"><path d="M4 5h16v2H4zm0 6h16v2H4zm0 6h11v2H4z"/></svg>
       <span>Chats recientes</span>
     </li>
-    <li class="nav-item" id="nav-personalizacion" role="button" tabindex="0" aria-label="Voz y personalización" title="Voz y personalización">
-      <svg viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm7 8h-2a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.93V21h2v-3.07A7 7 0 0 0 19 11Z"/></svg>
-      <span>Voz</span>
+    <li class="nav-item" id="nav-memoria" role="button" tabindex="0" aria-label="Memoria de largo plazo" title="Memoria">
+      <svg viewBox="0 0 24 24"><path d="M4 4h16v4H4V4Zm0 6h16v4H4v-4Zm0 6h10v4H4v-4Z"/></svg>
+      <span>Memoria</span>
     </li>
-    <li class="nav-item" id="nav-ai-clients" role="button" tabindex="0" aria-label="Proveedores de inteligencia artificial" title="Proveedores IA">
-      <svg viewBox="0 0 24 24"><path d="M4 6h16v12H4zm2 2v8h12V8H6zm3 2h6v4H9z"/></svg>
-      <span>Proveedores IA</span>
+    <li class="nav-item" id="nav-proyectos" role="button" tabindex="0" aria-label="Proyectos y tareas" title="Proyectos">
+      <svg viewBox="0 0 24 24"><path d="M10 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg>
+      <span>Proyectos</span>
     </li>
-    <li class="nav-item" id="nav-conexiones" role="button" tabindex="0" aria-label="Conexiones" title="Conexiones">
+    <li class="nav-item" id="nav-agentes" role="button" tabindex="0" aria-label="Agentes modulares" title="Agentes">
+      <svg viewBox="0 0 24 24"><path d="M9 2h6v2h2v3h3v10h-3v3h-2v2H9v-2H7v-3H4V7h3V4h2V2zm-3 7v6h12V9H6zm3 2h2v2H9v-2zm4 0h2v2h-2v-2z"/></svg>
+      <span>Agentes</span>
+    </li>
+    <li class="nav-item" id="nav-automatizaciones" role="button" tabindex="0" aria-label="Automatizaciones y habilidades" title="Automatizaciones">
+      <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>
+      <span>Automatizaciones</span>
+    </li>
+    <li class="nav-item" id="nav-conexiones" role="button" tabindex="0" aria-label="Integraciones externas" title="Integraciones">
       <svg viewBox="0 0 24 24"><path d="M7 3a4 4 0 1 0 3.87 5H13a3 3 0 0 1 0 6h-2.13A4 4 0 1 0 11 16h2a5 5 0 0 0 0-10h-2a4 4 0 0 0-4-3Zm0 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4Zm0 10a2 2 0 1 1 0-4 2 2 0 0 1 0 4Z"/></svg>
-      <span>Conexiones</span>
+      <span>Integraciones</span>
     </li>
-    <li class="nav-item" id="nav-control" role="button" tabindex="0" aria-label="Control del sistema" title="Control del sistema">
-      <svg viewBox="0 0 24 24"><path d="M12 2 3 7v10l9 5 9-5V7l-9-5Zm0 2.3 6.5 3.6v7.2L12 18.7l-6.5-3.6V7.9L12 4.3Zm-1 3.2v5l4 2.3 1-1.7-3-1.7V7.5h-2Z"/></svg>
-      <span>Control del sistema</span>
+    <li class="nav-item" id="nav-ai-clients" role="button" tabindex="0" aria-label="Modelos de IA y API Keys" title="Modelos de IA">
+      <svg viewBox="0 0 24 24"><path d="M4 6h16v12H4zm2 2v8h12V8H6zm3 2h6v4H9z"/></svg>
+      <span>Modelos de IA</span>
     </li>
-    <li class="nav-item" id="nav-motor" role="button" tabindex="0" aria-label="Motor JARVIS" title="Motor JARVIS">
-      <svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 0 10 10A10.01 10.01 0 0 0 12 2Zm0 3a7 7 0 1 1-7 7 7.01 7.01 0 0 1 7-7Zm0 3a4 4 0 1 0 4 4 4 4 0 0 0-4-4Zm0 2a2 2 0 1 1-2 2 2 2 0 0 1 2-2Z"/></svg>
-      <span>Motor JARVIS</span>
+    <li class="nav-item" id="nav-registros" role="button" tabindex="0" aria-label="Registros y actividad del sistema" title="Registros">
+      <svg viewBox="0 0 24 24"><path d="M3 3h18v2H3V3zm2 4h14v14H5V7zm2 3v2h10v-2H7zm0 4v2h7v-2H7z"/></svg>
+      <span>Registros</span>
     </li>
     <li class="nav-item" id="nav-config" role="button" tabindex="0" aria-label="Configuración general" title="Configuración">
       <svg viewBox="0 0 24 24"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
       <span>Configuración</span>
     </li>
-    <li class="nav-item" id="nav-keys" role="button" tabindex="0" aria-label="Claves de proveedores" title="API Keys">
-      <svg viewBox="0 0 24 24"><path d="M7 14a5 5 0 1 1 4.58-3H22v4h-3v3h-4v-3h-3.42A5 5 0 0 1 7 14Zm0-2a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z"/></svg>
-      <span>API Keys</span>
-    </li>
-    <li class="nav-item" id="nav-memoria" role="button" tabindex="0" aria-label="Memoria, Proyectos y Tareas" title="Memoria y Proyectos">
-      <svg viewBox="0 0 24 24"><path d="M4 4h16v4H4V4Zm0 6h16v4H4v-4Zm0 6h10v4H4v-4Z"/></svg>
-      <span>Memoria</span>
-    </li>
-    <li class="nav-item" id="nav-automatizaciones" role="button" tabindex="0" aria-label="Habilidades y Automatizaciones" title="Habilidades y Automatizaciones">
-      <svg viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8Z"/></svg>
-      <span>Automatizaciones</span>
-    </li>
   </ul>
+  </nav>
 
   <div class="sidebar-footer">
     <div class="sidebar-footer-icon">
@@ -1371,8 +1607,51 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
     </div>
   </header>
 
+  <!-- Resumen Ejecutivo del Dashboard -->
+  <section class="dash-kpi-strip" aria-label="Estado general de JARVIS">
+    <article class="kpi-card">
+      <span class="kpi-label">Estado General</span>
+      <strong class="kpi-val" id="dash-jarvis-estado">Inicializando…</strong>
+      <span class="kpi-sub" id="dash-usuario-saludo">Sesión local</span>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-label">Micrófono y Voz</span>
+      <strong class="kpi-val" id="dash-mic-estado">Voz activa</strong>
+      <span class="kpi-sub">Escucha y dictado local</span>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-label">Voz de Respuesta</span>
+      <strong class="kpi-val" id="dash-tts-estado">Sin verificar</strong>
+      <span class="kpi-sub">Respuestas habladas activas</span>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-label">Modelo de IA</span>
+      <strong class="kpi-val" id="dash-ia-modelo">Consultando…</strong>
+      <span class="kpi-sub" id="dash-ia-proveedor">Proveedor principal</span>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-label">Memoria Persistente</span>
+      <strong class="kpi-val" id="dash-memoria-resumen">0 recuerdos</strong>
+      <span class="kpi-sub" id="dash-proyectos-resumen">0 proyectos activos</span>
+    </article>
+  </section>
+
   <!-- Cuerpo de Cuadrícula HUD -->
   <div class="hud-body">
+    <section id="chats-modal" role="region" aria-labelledby="chats-title">
+      <div class="chats-panel">
+        <header class="chats-header">
+          <h2 id="chats-title">Chats recientes</h2>
+          <button id="chats-close" type="button" aria-label="Cerrar chats recientes">Cerrar</button>
+        </header>
+        <div class="chats-toolbar">
+          <input id="chats-search" type="search" placeholder="Buscar conversaciones..." aria-label="Buscar conversaciones">
+          <button id="chat-new" type="button">Nuevo chat</button>
+        </div>
+        <ul id="chats-list" aria-live="polite"></ul>
+        <p id="chats-status" role="status" aria-live="polite"></p>
+      </div>
+    </section>
     
     <!-- Columna Izquierda: Clientes de IA & Hardware -->
     <div class="hud-col">
@@ -1576,7 +1855,23 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
           </div>
         </div>
 
-        <p class="hint">Hablale para abrir aplicaciones, crear documentos, buscar información o controlar la PC. Por ejemplo: «abrí Chrome» o «poné un video en YouTube».</p>
+        <p class="hint">Hablale para abrir aplicaciones, crear documentos, buscar información o controlar la PC.</p>
+        <div class="quick-chips">
+          <button class="quick-chip" type="button" data-goto-view="asistente">Abrir Asistente</button>
+          <button class="quick-chip" type="button" data-goto-view="chat">Ir al Chat</button>
+          <button class="quick-chip" type="button" id="dash-btn-nuevo-chat">Nuevo Chat</button>
+          <button class="quick-chip" type="button" data-goto-view="memoria">Memoria</button>
+          <button class="quick-chip" type="button" data-goto-view="proyectos">Proyectos</button>
+          <button class="quick-chip" type="button" data-goto-view="automatizaciones">Automatizaciones</button>
+          <button class="quick-chip" type="button" data-goto-view="modelos">Modelos IA</button>
+          <button class="quick-chip" type="button" data-goto-view="configuracion">Configuración</button>
+        </div>
+        <div style="margin-top:10px;border-top:1px solid var(--line-soft);padding-top:8px">
+          <div class="kpi-label" style="margin-bottom:5px">Actividad reciente</div>
+          <ul class="activity-feed" id="dash-actividad">
+            <li>Sistema listo para recibir instrucciones.</li>
+          </ul>
+        </div>
       </section>
 
       <!-- Spotify Player -->
@@ -1640,7 +1935,7 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
   <!-- Consola Inferior Futurista -->
   <footer class="hud-footer">
     <div class="footer-actions-left">
-      <button class="hud-mic-btn" id="btn-modo" type="button" title="Cambiar entre modo texto y voz" aria-label="Cambiar entre modo texto y voz">
+      <button class="hud-mic-btn" id="btn-modo" type="button" title="Pausar micrófono" aria-label="Pausar micrófono" aria-pressed="true">
         <svg viewBox="0 0 24 24"><path d="M12 14c1.66 0 3-1.34 3-3V5c0-1.66-1.34-3-3-3S9 3.34 9 5v6c0 1.66 1.34 3 3 3zm-1-9c0-.55.45-1 1-1s1 .45 1 1v6c0 .55-.45 1-1 1s-1-.45-1-1V5zm6 6c0 2.76-2.24 5-5 5s-5-2.24-5-5H5c0 3.53 2.61 6.43 6 6.92V21h2v-3.08c3.39-.49 6-3.39 6-6.92h-2z"/></svg>
       </button>
       <button class="live-launch-btn" id="btn-live" type="button">JARVIS LIVE</button>
@@ -1699,66 +1994,49 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
     </footer>
   </section>
 
-</main>
-
-<section id="chats-modal" role="dialog" aria-modal="true" aria-labelledby="chats-title">
-  <div class="chats-panel">
-    <header class="chats-header">
-      <h2 id="chats-title">Chats recientes</h2>
-      <button id="chats-close" type="button" aria-label="Cerrar chats recientes">Cerrar</button>
-    </header>
-    <div class="chats-toolbar">
-      <input id="chats-search" type="search" placeholder="Buscar conversaciones..." aria-label="Buscar conversaciones">
-      <button id="chat-new" type="button">Nueva conversación</button>
-    </div>
-    <ul id="chats-list" aria-live="polite"></ul>
-    <p id="chats-status" role="status" aria-live="polite"></p>
-  </div>
-</section>
-
-<!-- Modal de Confirmación -->
-<div id="modal">
-  <div class="panel">
-    <h2>Confirmación Requerida</h2>
-    <p id="modal-txt"></p>
-    <div class="ctl">
-      <button id="si" class="pri">Sí, autorizo</button>
-      <button id="no">Cancelar</button>
-    </div>
-  </div>
-</div>
-
-<!-- Modal Completo de Configuración -->
-<div id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+<!-- Workspace Inline de Secciones -->
+<div id="settings-modal" role="region" aria-labelledby="settings-title">
   <div class="panel">
     <header class="cfg-header">
-      <h2 id="settings-title">Configuración del Sistema</h2>
+      <h2 id="settings-title">Centro de Control del Sistema</h2>
       <button id="cfg-cerrar" class="cfg-close" type="button" aria-label="Cerrar configuración">✕</button>
     </header>
-    <nav class="cfg-sidebar" aria-label="Secciones de configuración" role="tablist" aria-orientation="vertical">
+    <nav class="cfg-sidebar" aria-label="Secciones" role="tablist" aria-orientation="vertical">
       <button class="cfg-tab activa" id="tab-general" type="button" role="tab" aria-selected="true" aria-controls="page-general" data-settings-tab="general">
-        <span aria-hidden="true">⌂</span><span>General</span>
+        <span aria-hidden="true">⌂</span><span>General y Perfil</span>
       </button>
       <button class="cfg-tab" id="tab-personalizacion" type="button" role="tab" aria-selected="false" aria-controls="page-personalizacion" data-settings-tab="personalizacion">
-        <span aria-hidden="true">♫</span><span>Personalización</span>
+        <span aria-hidden="true">♫</span><span>Voz y Apariencia</span>
       </button>
       <button class="cfg-tab" id="tab-ia" type="button" role="tab" aria-selected="false" aria-controls="page-ia" data-settings-tab="ia">
-        <span aria-hidden="true">✧</span><span>Inteligencia Artificial</span>
+        <span aria-hidden="true">✧</span><span>Proveedores y Modelos</span>
+      </button>
+      <button class="cfg-tab" id="tab-modelos-locales" type="button" role="tab" aria-selected="false" aria-controls="page-modelos-locales" data-settings-tab="modelos-locales">
+        <span aria-hidden="true">⬡</span><span>Modelos Locales</span>
+      </button>
+      <button class="cfg-tab" id="tab-apikey" type="button" role="tab" aria-selected="false" aria-controls="page-apikey" data-settings-tab="apikey">
+        <span aria-hidden="true">◇</span><span>API Keys</span>
       </button>
       <button class="cfg-tab" id="tab-conexiones" type="button" role="tab" aria-selected="false" aria-controls="page-conexiones" data-settings-tab="conexiones">
-        <span aria-hidden="true">⌁</span><span>Conexiones</span>
+        <span aria-hidden="true">⌁</span><span>Integraciones</span>
       </button>
       <button class="cfg-tab" id="tab-control" type="button" role="tab" aria-selected="false" aria-controls="page-control" data-settings-tab="control">
         <span aria-hidden="true">⌘</span><span>Control del Sistema</span>
       </button>
       <button class="cfg-tab" id="tab-motor" type="button" role="tab" aria-selected="false" aria-controls="page-motor" data-settings-tab="motor">
-        <span aria-hidden="true">◉</span><span>Motor JARVIS</span>
-      </button>
-      <button class="cfg-tab" id="tab-apikey" type="button" role="tab" aria-selected="false" aria-controls="page-apikey" data-settings-tab="apikey">
-        <span aria-hidden="true">◇</span><span>API Keys</span>
+        <span aria-hidden="true">◉</span><span>Motor y Diagnóstico</span>
       </button>
       <button class="cfg-tab" id="tab-memoria" type="button" role="tab" aria-selected="false" aria-controls="page-memoria" data-settings-tab="memoria">
-        <span aria-hidden="true">▤</span><span>Memoria y Proyectos</span>
+        <span aria-hidden="true">▤</span><span>Memoria</span>
+      </button>
+      <button class="cfg-tab" id="tab-proyectos" type="button" role="tab" aria-selected="false" aria-controls="page-proyectos" data-settings-tab="proyectos">
+        <span aria-hidden="true">◫</span><span>Proyectos</span>
+      </button>
+      <button class="cfg-tab" id="tab-agentes" type="button" role="tab" aria-selected="false" aria-controls="page-agentes" data-settings-tab="agentes">
+        <span aria-hidden="true">◆</span><span>Agentes</span>
+      </button>
+      <button class="cfg-tab" id="tab-registros" type="button" role="tab" aria-selected="false" aria-controls="page-registros" data-settings-tab="registros">
+        <span aria-hidden="true">≡</span><span>Registros</span>
       </button>
       <button class="cfg-tab" id="tab-habilidades" type="button" role="tab" aria-selected="false" aria-controls="page-habilidades" data-settings-tab="habilidades">
         <span aria-hidden="true">❖</span><span>Habilidades</span>
@@ -2203,6 +2481,7 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
               <option value="preferencias">Preferencias</option>
               <option value="proyectos">Proyectos</option>
               <option value="tareas">Tareas</option>
+              <option value="decisiones">Decisiones</option>
               <option value="conversaciones">Conversaciones</option>
               <option value="contexto_temporal">Contexto temporal</option>
             </select>
@@ -2222,6 +2501,7 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
                 <option value="preferencias">Preferencias</option>
                 <option value="proyectos">Proyectos</option>
                 <option value="tareas">Tareas</option>
+                <option value="decisiones">Decisiones</option>
                 <option value="contexto_temporal">Contexto temporal</option>
               </select>
             </div>
@@ -2293,6 +2573,118 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
         </section>
         <ul id="auto-lista" class="motor-list" style="margin-top:10px;max-height:200px;overflow:auto"></ul>
       </section>
+
+      <section class="cfg-page" id="page-proyectos" role="tabpanel" aria-labelledby="tab-proyectos">
+        <h3>Proyectos y Tareas Recordados</h3>
+        <p class="hint">Proyectos personales, tecnologías, objetivos y tareas que JARVIS recupera automáticamente entre conversaciones.</p>
+        <section class="cfg-section-block">
+          <h4>Registrar o actualizar proyecto</h4>
+          <div class="cfg-two-col">
+            <div>
+              <label for="proj-nombre">Nombre del proyecto</label>
+              <input id="proj-nombre" placeholder="Ej: Fenixia">
+            </div>
+            <div>
+              <label for="proj-tecnologias">Tecnologías</label>
+              <input id="proj-tecnologias" placeholder="Ej: Java, MySQL, Spring">
+            </div>
+          </div>
+          <div class="cfg-two-col" style="margin-top:8px">
+            <div>
+              <label for="proj-estado">Estado</label>
+              <select id="proj-estado">
+                <option value="activo">Activo</option>
+                <option value="en_progreso">En progreso</option>
+                <option value="pausado">Pausado</option>
+                <option value="completado">Completado</option>
+              </select>
+            </div>
+            <div>
+              <label for="proj-objetivos">Objetivos / Tareas pendientes</label>
+              <input id="proj-objetivos" placeholder="Ej: Terminar módulo de autenticación">
+            </div>
+          </div>
+          <label for="proj-descripcion" style="margin-top:8px">Descripción</label>
+          <input id="proj-descripcion" placeholder="Resumen técnico del proyecto">
+          <div class="settings-actions">
+            <button id="proj-guardar-btn" class="pri" type="button">Guardar Proyecto</button>
+            <button id="proj-recargar-btn" type="button">Actualizar</button>
+          </div>
+          <p class="hint" id="proj-status"></p>
+        </section>
+        <div id="proj-grid" class="proj-grid" aria-live="polite"></div>
+      </section>
+
+      <section class="cfg-page" id="page-agentes" role="tabpanel" aria-labelledby="tab-agentes">
+        <h3>Agentes Modulares</h3>
+        <p class="hint">Agentes conversacionales, de investigación, automatización, monitoreo y personalizados. Cada ejecución usa el cerebro, las herramientas y la memoria existentes de JARVIS.</p>
+        <section class="cfg-section-block">
+          <h4>Crear agente personalizado</h4>
+          <div class="cfg-two-col">
+            <div>
+              <label for="agent-nombre">Nombre</label>
+              <input id="agent-nombre" placeholder="Ej: Investigador local">
+            </div>
+            <div>
+              <label for="agent-tipo">Tipo</label>
+              <select id="agent-tipo">
+                <option value="personalizado">Personalizado</option>
+                <option value="conversacional">Conversacional</option>
+                <option value="investigacion">Investigación</option>
+                <option value="automatizacion">Automatización</option>
+                <option value="monitoreo">Monitoreo</option>
+              </select>
+            </div>
+          </div>
+          <label for="agent-descripcion" style="margin-top:8px">Descripción</label>
+          <input id="agent-descripcion" placeholder="Qué hace este agente">
+          <label for="agent-instruccion" style="margin-top:8px">Instrucciones permanentes</label>
+          <input id="agent-instruccion" placeholder="Ej: Responder en español rioplatense y citar fuentes locales">
+          <div class="settings-actions">
+            <button id="agent-crear-btn" class="pri" type="button">Crear agente</button>
+            <button id="agent-recargar-btn" type="button">Actualizar</button>
+          </div>
+          <p class="hint" id="agent-status"></p>
+        </section>
+        <div id="agents-grid" class="system-capability-grid" style="margin-top:10px"></div>
+        <section class="cfg-section-block" style="margin-top:12px">
+          <h4>Historial de ejecuciones</h4>
+          <ul id="agents-runs" class="motor-list" style="max-height:180px;overflow:auto"></ul>
+        </section>
+      </section>
+
+      <section class="cfg-page" id="page-registros" role="tabpanel" aria-labelledby="tab-registros">
+        <h3>Registros y Actividad del Sistema</h3>
+        <p class="hint">Actividad reciente de agentes, automatizaciones y habilidades. Los errores se muestran de forma clara sin exponer nombres técnicos al chat.</p>
+        <div class="settings-actions">
+          <button id="activity-recargar-btn" type="button">Actualizar actividad</button>
+        </div>
+        <ul id="activity-list" class="motor-list" style="margin-top:10px;max-height:420px;overflow:auto"></ul>
+      </section>
+
+      <section class="cfg-page" id="page-modelos-locales" role="tabpanel" aria-labelledby="tab-modelos-locales">
+        <h3>Modelos Locales y Almacenamiento</h3>
+        <p class="hint">Descargá modelos de voz locales bajo demanda con verificación de integridad SHA-256 y configurá las carpetas de datos.</p>
+        <section class="cfg-section-block">
+          <h4>Carpetas de almacenamiento</h4>
+          <div class="cfg-two-col">
+            <div>
+              <label for="models-data-dir">Carpeta de datos de usuario</label>
+              <input id="models-data-dir" autocomplete="off">
+            </div>
+            <div>
+              <label for="models-dir">Carpeta de modelos descargados</label>
+              <input id="models-dir" autocomplete="off">
+            </div>
+          </div>
+          <div class="settings-actions">
+            <button id="models-save-dirs" type="button">Aplicar carpetas</button>
+            <button id="models-refresh" type="button">Actualizar estado</button>
+          </div>
+          <p class="hint" id="models-status"></p>
+        </section>
+        <div id="models-local-list" class="proj-grid" aria-live="polite"></div>
+      </section>
     </main>
 
     <footer class="cfg-footer">
@@ -2302,6 +2694,30 @@ button:focus-visible,a:focus-visible,[tabindex="0"]:focus-visible{
         <button id="cfg-guardar" class="pri cfg-save" type="button">Guardar cambios</button>
       </div>
     </footer>
+  </div>
+</div>
+</main>
+
+<!-- Modal de Confirmación -->
+<div id="modal">
+  <div class="panel">
+    <h2>Confirmación Requerida</h2>
+    <p id="modal-txt"></p>
+    <div class="ctl">
+      <button id="si" class="pri">Sí, autorizo</button>
+      <button id="no">Cancelar</button>
+    </div>
+  </div>
+  <div id="exit-modal" role="dialog" aria-modal="true" aria-labelledby="exit-title" aria-describedby="exit-message">
+    <div class="exit-card">
+      <div class="exit-mark" aria-hidden="true">⏻</div>
+      <h2 id="exit-title">Cerrar Jarvis</h2>
+      <p id="exit-message">¿Realmente deseas salir? Se detendrán la escucha, la voz y los servicios activos de esta sesión.</p>
+      <div class="exit-actions">
+        <button id="exit-cancel" type="button">Cancelar</button>
+        <button id="exit-confirm" class="exit-confirm" type="button">Cerrar Jarvis</button>
+      </div>
+    </div>
   </div>
 </div>
 
@@ -2567,6 +2983,12 @@ function addMsg(rol, texto, voz, solicitudId=null, error=false, optimista=false)
   const t = document.createElement('span');
   d.append(s, t); $('log').append(d);
   if(rol === 'usuario') t.textContent = texto; else escribir(t, texto);
+  if($('dash-actividad') && texto){
+    const li = document.createElement('li');
+    li.textContent = `${rol === 'usuario' ? 'Vos' : NOMBRE}: ${texto.slice(0, 90)}`;
+    $('dash-actividad').prepend(li);
+    while($('dash-actividad').children.length > 6) $('dash-actividad').lastChild.remove();
+  }
   if(solicitudId){
     d.dataset.solicitudId = solicitudId;
     if(rol === 'usuario'){
@@ -2620,10 +3042,18 @@ function sub(k, estado, val){
 }
 function pintarInfo(d){
   const modoTexto = d.modo === 'texto';
-  $('chip-modo').textContent = modoTexto ? 'Texto' : 'Voz + texto';
+  $('chip-modo').textContent = modoTexto ? 'Voz (mic pausado)' : 'Voz + texto';
   $('chip-ia').textContent = 'IA: ' + (d.ia || 'Ensemble');
-  $('btn-modo').title = modoTexto ? 'Cambiar a modo voz' : 'Cambiar a modo texto';
-  $('chat-mode-label').textContent = modoTexto ? 'MODO TEXTO' : 'VOZ + TEXTO';
+  $('btn-modo').title = modoTexto ? 'Reanudar micrófono' : 'Pausar micrófono';
+  $('btn-modo').setAttribute('aria-label', modoTexto ? 'Reanudar micrófono' : 'Pausar micrófono');
+  $('btn-modo').setAttribute('aria-pressed', String(!modoTexto));
+  $('btn-modo').classList.toggle('paused', modoTexto);
+  $('chat-mode-label').textContent = modoTexto ? 'TEXTO · RESPUESTA HABLADA' : 'VOZ + TEXTO';
+  if($('dash-jarvis-estado')) $('dash-jarvis-estado').textContent = d.modo ? 'En línea' : 'Disponible';
+  if($('dash-mic-estado')) $('dash-mic-estado').textContent = modoTexto ? 'Micrófono en pausa' : 'Escuchando activo';
+  if($('dash-tts-estado')) $('dash-tts-estado').textContent = d.tts || 'Voz asignada';
+  if($('dash-ia-modelo')) $('dash-ia-modelo').textContent = d.modelo || d.ia || 'Local';
+  if($('dash-ia-proveedor')) $('dash-ia-proveedor').textContent = `Proveedor: ${d.ia || 'Ensemble'}`;
   if(d.live_activo !== undefined && !!d.live_activo !== liveActivo){
     pintarLive({
       active:d.live_activo,
@@ -2633,8 +3063,9 @@ function pintarInfo(d){
       mode:'LIVE compatible'
     });
   }
+  $('voice-command-status').classList.toggle('paused', modoTexto);
   $('voice-command-status').querySelector('span:last-child').textContent =
-    modoTexto ? 'Modo texto activo · micrófono pausado' : 'Modo voz activo · también podés escribir';
+    modoTexto ? 'Micrófono pausado · no se captura audio' : 'Modo voz activo · también podés escribir';
   const estadoIa = d.ia_estado || 'sin_verificar';
   const valorIa = estadoIa === 'conectado' ? (d.modelo || d.ia)
     : estadoIa === 'error' ? 'no disponible'
@@ -3105,11 +3536,42 @@ $('btn-detener').onclick = async () => {
     $('btn-detener').disabled = false;
   }
 };
-$('btn-salir').onclick = () => { if(confirm('¿Cerrar ' + NOMBRE + '?')) post('/accion', {nombre:'salir'}); };
+const modalSalir = $('exit-modal');
+function ocultarConfirmacionSalir(){
+  modalSalir.classList.remove('abierto');
+  $('btn-salir').focus();
+}
+$('btn-salir').onclick = () => {
+  $('exit-message').textContent = '¿Realmente deseas salir? Se detendrán la escucha, la voz y los servicios activos de esta sesión.';
+  $('exit-confirm').disabled = false;
+  $('exit-confirm').textContent = 'Cerrar Jarvis';
+  modalSalir.classList.add('abierto');
+  $('exit-cancel').focus();
+};
+$('exit-cancel').onclick = ocultarConfirmacionSalir;
+modalSalir.onclick = evento => {
+  if(evento.target === modalSalir) ocultarConfirmacionSalir();
+};
+document.addEventListener('keydown', evento => {
+  if(evento.key === 'Escape' && modalSalir.classList.contains('abierto')){
+    ocultarConfirmacionSalir();
+  }
+});
+$('exit-confirm').onclick = async () => {
+  const boton = $('exit-confirm');
+  boton.disabled = true;
+  boton.textContent = 'Cerrando…';
+  const resultado = await post('/accion', {nombre:'salir'});
+  if(!resultado){
+    boton.disabled = false;
+    boton.textContent = 'Cerrar Jarvis';
+    $('exit-message').textContent = 'No se pudo completar el cierre. La aplicación sigue abierta; inténtalo de nuevo.';
+  }
+};
 
 
 
-/* Navigation Sidebar Clicks */
+/* Navigation Sidebar Clicks & Workspace Views */
 function seleccionarNavegacion(id){
   document.querySelectorAll('.nav-item').forEach(item => {
     const activa = item.id === id;
@@ -3118,41 +3580,84 @@ function seleccionarNavegacion(id){
     else item.removeAttribute('aria-current');
   });
 }
-$('nav-inicio').onclick = () => {
-  seleccionarNavegacion('nav-inicio');
-  $('chat-input').focus();
+
+const vistaPorNav = {
+  'nav-inicio': {vista:'inicio'},
+  'nav-asistente': {vista:'asistente'},
+  'nav-chat': {vista:'chat'},
+  'nav-chats': {vista:'chats'},
+  'nav-memoria': {vista:'memoria', tab:'memoria'},
+  'nav-proyectos': {vista:'proyectos', tab:'proyectos'},
+  'nav-agentes': {vista:'agentes', tab:'agentes'},
+  'nav-automatizaciones': {vista:'automatizaciones', tab:'automatizaciones'},
+  'nav-conexiones': {vista:'integraciones', tab:'conexiones'},
+  'nav-ai-clients': {vista:'modelos', tab:'ia'},
+  'nav-registros': {vista:'registros', tab:'registros'},
+  'nav-config': {vista:'configuracion', tab:'general'},
 };
-$('nav-chat').onclick = () => {
-  seleccionarNavegacion('nav-chat');
-  $('chat-input').focus();
+
+const tabsPorVista = {
+  memoria: ['memoria'],
+  proyectos: ['proyectos'],
+  agentes: ['agentes'],
+  automatizaciones: ['automatizaciones', 'habilidades'],
+  integraciones: ['conexiones'],
+  modelos: ['ia', 'modelos-locales', 'apikey'],
+  registros: ['registros'],
+  configuracion: ['general', 'personalizacion', 'control', 'motor'],
 };
-$('nav-chats').onclick = () => {
-  seleccionarNavegacion('nav-chats');
-  $('chats-modal').classList.add('abierto');
-  $('chats-search').focus();
-  cargarChatsHud();
-};
-$('chats-close').onclick = () => {
-  $('chats-modal').classList.remove('abierto');
-  seleccionarNavegacion('nav-chat');
-};
-const paginasConfiguracionPorNav = {
-  'nav-personalizacion':'personalizacion',
-  'nav-ai-clients':'ia',
-  'nav-conexiones':'conexiones',
-  'nav-control':'control',
-  'nav-motor':'motor',
-  'nav-config':'general',
-  'nav-keys':'apikey',
-  'nav-memoria':'memoria',
-  'nav-automatizaciones':'automatizaciones',
-};
-for(const [id, pagina] of Object.entries(paginasConfiguracionPorNav)){
-  $(id).onclick = () => {
-    seleccionarNavegacion(id);
-    abrirAjustes(pagina);
-  };
+
+function cambiarVista(vista, subtab=null){
+  document.body.dataset.view = vista;
+  const navEntry = Object.entries(vistaPorNav).find(([, v]) => v.vista === vista);
+  if(navEntry) seleccionarNavegacion(navEntry[0]);
+  if(vista === 'chat' || vista === 'chats'){
+    $('settings-modal').classList.remove('abierto');
+    $('chats-modal').classList.remove('abierto');
+    cargarChatsHud().catch(() => {});
+    if(vista === 'chat') setTimeout(() => $('chat-input')?.focus(), 50);
+  }else if(vista === 'inicio' || vista === 'asistente'){
+    $('settings-modal').classList.remove('abierto');
+    $('chats-modal').classList.remove('abierto');
+    if(vista === 'inicio') actualizarResumenDashboard();
+  }else{
+    const permitidos = tabsPorVista[vista] || ['general'];
+    document.querySelectorAll('.cfg-tab[data-settings-tab]').forEach(tab => {
+      tab.style.display = permitidos.includes(tab.dataset.settingsTab) ? '' : 'none';
+    });
+    const objetivo = (subtab && permitidos.includes(subtab)) ? subtab : permitidos[0];
+    if($('settings-title')){
+      const titulos = {
+        memoria:'Memoria de Largo Plazo',
+        proyectos:'Proyectos y Tareas',
+        agentes:'Agentes Modulares',
+        automatizaciones:'Automatizaciones y Habilidades',
+        integraciones:'Integraciones Externas',
+        modelos:'Modelos de IA y API Keys',
+        registros:'Registros y Actividad',
+        configuracion:'Configuración del Sistema',
+      };
+      $('settings-title').textContent = titulos[vista] || 'Centro de Control';
+    }
+    abrirAjustes(objetivo, false);
+  }
 }
+
+for(const [id, cfg] of Object.entries(vistaPorNav)){
+  const el = $(id);
+  if(el) el.onclick = () => cambiarVista(cfg.vista, cfg.tab || null);
+}
+if($('chats-close')) $('chats-close').onclick = () => cambiarVista('inicio');
+document.querySelectorAll('[data-goto-view]').forEach(btn => {
+  btn.onclick = () => cambiarVista(btn.dataset.gotoView);
+});
+if($('dash-btn-nuevo-chat')) $('dash-btn-nuevo-chat').onclick = async () => {
+  const nuevo = await post('/api/chats', {action:'create'});
+  if(nuevo){
+    mostrarChat(nuevo.chat, true);
+    cambiarVista('chat');
+  }
+};
 document.querySelectorAll('.nav-item[role="button"]').forEach(item => {
   item.onkeydown = evento => {
     if(evento.key === 'Enter' || evento.key === ' '){
@@ -3163,7 +3668,7 @@ document.querySelectorAll('.nav-item[role="button"]').forEach(item => {
 });
 $('btn-toggle-core').onclick = () => post('/accion', {nombre:'iniciar_voz'});
 
-/* ---------- Modal de Configuración ---------- */
+/* ---------- Paneles y Configuración ---------- */
 function mostrarPaginaConfiguracion(nombre){
   document.querySelectorAll('[data-settings-tab]').forEach(tab => {
     const activa = tab.dataset.settingsTab === nombre;
@@ -3174,8 +3679,12 @@ function mostrarPaginaConfiguracion(nombre){
     page.classList.toggle('activa', page.id === `page-${nombre}`);
   });
   if(nombre === 'memoria' && typeof cargarMemoriaHud === 'function') cargarMemoriaHud();
+  if(nombre === 'proyectos' && typeof cargarProyectosHud === 'function') cargarProyectosHud();
+  if(nombre === 'modelos-locales' && typeof cargarModelosLocalesHud === 'function') cargarModelosLocalesHud();
   if(nombre === 'habilidades' && typeof cargarHabilidadesHud === 'function') cargarHabilidadesHud();
   if(nombre === 'automatizaciones' && typeof cargarAutomatizacionesHud === 'function') cargarAutomatizacionesHud();
+  if(nombre === 'agentes' && typeof cargarAgentesHud === 'function') cargarAgentesHud();
+  if(nombre === 'registros' && typeof cargarActividadHud === 'function') cargarActividadHud();
   if(nombre === 'conexiones' && typeof cargarGoogleHud === 'function') cargarGoogleHud();
 }
 document.querySelectorAll('[data-settings-tab]').forEach(tab => {
@@ -3347,7 +3856,20 @@ function actualizarMotor(motor){
   $('motor-error-detail').textContent = motor.ia_error || motor.error_registro || '';
 }
 
-async function abrirAjustes(pagina='general'){
+async function abrirAjustes(pagina='general', cambiarNav=true){
+  if(cambiarNav){
+    const mapaVista = {
+      memoria:'memoria', proyectos:'proyectos', automatizaciones:'automatizaciones',
+      habilidades:'automatizaciones', conexiones:'integraciones',
+      ia:'modelos', 'modelos-locales':'modelos', apikey:'modelos',
+      general:'configuracion', personalizacion:'configuracion', control:'configuracion', motor:'configuracion',
+    };
+    const v = mapaVista[pagina] || 'configuracion';
+    if(document.body.dataset.view !== v){
+      cambiarVista(v, pagina);
+      return;
+    }
+  }
   $('settings-modal').classList.add('abierto');
   mostrarPaginaConfiguracion(pagina);
   $('settings-status').textContent = 'Cargando configuración…';
@@ -3459,10 +3981,9 @@ async function abrirAjustes(pagina='general'){
   }
 }
 
-function cerrarAjustes(){ $('settings-modal').classList.remove('abierto'); }
-$('cfg-cerrar').onclick = cerrarAjustes;
-$('cfg-cerrar-bottom').onclick = cerrarAjustes;
-$('settings-modal').onclick = e => { if(e.target === $('settings-modal')) cerrarAjustes(); };
+function cerrarAjustes(){ $('settings-modal').classList.remove('abierto'); cambiarVista('inicio'); }
+if($('cfg-cerrar')) $('cfg-cerrar').onclick = cerrarAjustes;
+if($('cfg-cerrar-bottom')) $('cfg-cerrar-bottom').onclick = cerrarAjustes;
 
 $('cfg-tema').onchange = () => aplicarTema($('cfg-tema').value);
 $('cfg-proveedor').onchange = () => {
@@ -3759,7 +4280,7 @@ async function cargarChatsHud(){
   }
   for(const chat of d.chats){
     const li = document.createElement('li');
-    li.className = 'chat-item';
+    li.className = 'chat-item' + (chat.id === chatActualId ? ' activo-chat' : '');
     const principal = document.createElement('div');
     principal.className = 'chat-item-main';
     const titulo = document.createElement('strong');
@@ -3776,7 +4297,7 @@ async function cargarChatsHud(){
     abrir.textContent = 'Abrir';
     abrir.onclick = async () => {
       const resultado = await post('/api/chats', {action:'open', id:chat.id});
-      if(resultado) mostrarChat(resultado.chat);
+      if(resultado) mostrarChat(resultado.chat, true);
     };
     const renombrar = document.createElement('button');
     renombrar.type = 'button';
@@ -3799,10 +4320,10 @@ async function cargarChatsHud(){
           const siguientes = await apiGet('/api/chats');
           if(siguientes.chats.length){
             const abierto = await post('/api/chats', {action:'open', id:siguientes.chats[0].id});
-            if(abierto) mostrarChat(abierto.chat);
+            if(abierto) mostrarChat(abierto.chat, true);
           }else{
             const nuevo = await post('/api/chats', {action:'create'});
-            if(nuevo) mostrarChat(nuevo.chat);
+            if(nuevo) mostrarChat(nuevo.chat, true);
           }
         }
         cargarChatsHud();
@@ -3813,7 +4334,7 @@ async function cargarChatsHud(){
     lista.append(li);
   }
 }
-function mostrarChat(chat){
+function mostrarChat(chat, irAChat=false){
   chatActualId = chat.id;
   localStorage.setItem('jarvis-chat-id', chatActualId);
   $('log').replaceChildren();
@@ -3821,9 +4342,13 @@ function mostrarChat(chat){
     addMsg(mensaje.rol === 'user' ? 'usuario' : 'jarvis', mensaje.contenido, false);
   }
   $('chats-modal').classList.remove('abierto');
-  seleccionarNavegacion('nav-chat');
-  $('chat-input-hint').textContent = `Conversación abierta · ${chat.titulo}`;
-  $('chat-input').focus();
+  if(irAChat){
+    document.body.dataset.view = 'chat';
+    seleccionarNavegacion('nav-chat');
+  }
+  $('chat-input-hint').textContent = `Conversación abierta · ${chat.titulo} · Respuestas habladas activas`;
+  cargarChatsHud().catch(() => {});
+  if(irAChat) $('chat-input').focus();
 }
 $('chat-new').onclick = async () => {
   const nuevo = await post('/api/chats', {action:'create'});
@@ -3898,6 +4423,95 @@ if($('mem-agregar-btn')) $('mem-agregar-btn').onclick = async () => {
     cargarMemoriaHud();
   }
 };
+
+async function cargarAgentesHud(){
+  const d = await apiGet('/api/agents');
+  const grid = $('agents-grid');
+  if(!grid || !d?.ok) return;
+  grid.replaceChildren();
+  for(const agente of d.agents || []){
+    const card = document.createElement('article');
+    card.className = 'system-capability-card';
+    const h4 = document.createElement('h4');
+    h4.textContent = `${agente.nombre} · ${agente.tipo}`;
+    const descripcion = document.createElement('p');
+    descripcion.textContent = agente.descripcion || 'Sin descripción.';
+    const estado = document.createElement('p');
+    estado.className = 'hint';
+    estado.textContent = `Estado: ${agente.estado} · Ejecución: ${agente.modo}`;
+    const tarea = document.createElement('input');
+    tarea.placeholder = 'Tarea para este agente';
+    tarea.style.marginBottom = '8px';
+    const acciones = document.createElement('div');
+    acciones.className = 'settings-actions';
+    const ejecutar = document.createElement('button');
+    ejecutar.type = 'button';
+    ejecutar.className = 'pri';
+    ejecutar.textContent = 'Ejecutar';
+    ejecutar.onclick = async () => {
+      if(!tarea.value.trim()) return;
+      $('agent-status').textContent = `Ejecutando ${agente.nombre}…`;
+      const res = await post('/api/agents', {action:'run', id:agente.id, task:tarea.value.trim()});
+      $('agent-status').textContent = res?.response || res?.error || 'Ejecución finalizada.';
+      cargarAgentesHud();
+    };
+    acciones.append(ejecutar);
+    if(!agente.id.startsWith('jarvis-')){
+      const pausar = document.createElement('button');
+      pausar.type = 'button';
+      pausar.textContent = agente.estado === 'activo' ? 'Pausar' : 'Activar';
+      pausar.onclick = async () => {
+        await post('/api/agents', {action:'update', id:agente.id, estado:agente.estado === 'activo' ? 'pausado' : 'activo'});
+        cargarAgentesHud();
+      };
+      const eliminar = document.createElement('button');
+      eliminar.type = 'button';
+      eliminar.textContent = 'Eliminar';
+      eliminar.onclick = async () => {
+        if(confirm(`¿Eliminar permanentemente el agente «${agente.nombre}»?`)){
+          await post('/api/agents', {action:'delete', id:agente.id});
+          cargarAgentesHud();
+        }
+      };
+      acciones.append(pausar, eliminar);
+    }
+    card.append(h4, descripcion, estado, tarea, acciones);
+    grid.append(card);
+  }
+  const runs = $('agents-runs');
+  if(runs){
+    runs.innerHTML = (d.runs || []).slice(0,20).map(run =>
+      `<li>[${run.estado}] ${run.agente_nombre} · ${run.tarea}${run.error ? ` · ${run.error}` : ''}</li>`
+    ).join('') || '<li>Sin ejecuciones registradas.</li>';
+  }
+}
+if($('agent-crear-btn')) $('agent-crear-btn').onclick = async () => {
+  const res = await post('/api/agents', {
+    action:'create',
+    nombre:$('agent-nombre').value,
+    tipo:$('agent-tipo').value,
+    descripcion:$('agent-descripcion').value,
+    instruccion:$('agent-instruccion').value,
+  });
+  if(res){
+    $('agent-status').textContent = 'Agente creado y listo.';
+    $('agent-nombre').value = '';
+    $('agent-descripcion').value = '';
+    $('agent-instruccion').value = '';
+    cargarAgentesHud();
+  }
+};
+if($('agent-recargar-btn')) $('agent-recargar-btn').onclick = cargarAgentesHud;
+
+async function cargarActividadHud(){
+  const d = await apiGet('/api/activity');
+  const lista = $('activity-list');
+  if(!lista || !d?.ok) return;
+  lista.innerHTML = (d.activity || []).map(item =>
+    `<li>[${item.tipo}] ${item.timestamp} · ${item.titulo} · ${item.detalle} (${item.estado})</li>`
+  ).join('') || '<li>Sin actividad registrada.</li>';
+}
+if($('activity-recargar-btn')) $('activity-recargar-btn').onclick = cargarActividadHud;
 
 async function cargarHabilidadesHud(){
   const d = await apiGet('/api/skills');
@@ -4004,6 +4618,175 @@ if($('btn-run-diagnostics')) $('btn-run-diagnostics').onclick = async () => {
   $('diagnostics-output').textContent = (d.ok ? '[OK]\n' : '[ERROR]\n') + (d.output || d.error || '');
 };
 
+async function cargarProyectosHud(){
+  const grid = $('proj-grid');
+  if(!grid) return;
+  try{
+    const [dProy, dTar] = await Promise.all([
+      apiGet('/api/memory?categoria=proyectos'),
+      apiGet('/api/memory?categoria=tareas'),
+    ]);
+    grid.replaceChildren();
+    const items = dProy.items || [];
+    if(!items.length){
+      const p = document.createElement('p');
+      p.className = 'hint';
+      p.textContent = 'Todavía no hay proyectos guardados. Contale a JARVIS sobre un proyecto o registralo arriba.';
+      grid.append(p);
+      return;
+    }
+    for(const item of items){
+      const card = document.createElement('article');
+      card.className = 'proj-card';
+      const head = document.createElement('div');
+      head.className = 'proj-card-head';
+      const h4 = document.createElement('h4');
+      h4.textContent = item.titulo || item.proyecto || `Proyecto #${item.id}`;
+      const badge = document.createElement('span');
+      badge.className = 'proj-badge';
+      badge.textContent = item.metadata?.estado || 'activo';
+      head.append(h4, badge);
+
+      const desc = document.createElement('p');
+      desc.className = 'proj-meta';
+      desc.textContent = item.contenido;
+
+      const tech = document.createElement('p');
+      tech.className = 'hint';
+      tech.textContent = `Tecnologías: ${item.metadata?.tecnologias || 'sin especificar'}`;
+
+      const obj = document.createElement('p');
+      obj.className = 'hint';
+      const tareasProy = (dTar.items || []).filter(t => (t.proyecto || '').toLowerCase() === (item.proyecto || item.titulo || '').toLowerCase());
+      obj.textContent = `Objetivos: ${item.metadata?.objetivos || '—'}${tareasProy.length ? ` · Tareas vinculadas: ${tareasProy.length}` : ''}`;
+
+      const actions = document.createElement('div');
+      actions.className = 'proj-actions';
+      const bEdit = document.createElement('button');
+      bEdit.type = 'button';
+      bEdit.textContent = 'Editar';
+      bEdit.onclick = async () => {
+        const nuevoContenido = prompt('Descripción del proyecto:', item.contenido);
+        if(nuevoContenido === null) return;
+        const nuevoEstado = prompt('Estado (activo, en_progreso, pausado, completado):', item.metadata?.estado || 'activo');
+        if(nuevoEstado === null) return;
+        await post('/api/memory', {
+          action:'update', id:item.id, contenido:nuevoContenido, metadata:{estado:nuevoEstado}
+        });
+        cargarProyectosHud();
+      };
+      const bDel = document.createElement('button');
+      bDel.type = 'button';
+      bDel.className = 'peligro';
+      bDel.textContent = 'Eliminar';
+      bDel.onclick = async () => {
+        if(!confirm(`¿Eliminar el proyecto «${h4.textContent}»?`)) return;
+        await post('/api/memory', {action:'delete', id:item.id});
+        cargarProyectosHud();
+      };
+      actions.append(bEdit, bDel);
+      card.append(head, desc, tech, obj, actions);
+      grid.append(card);
+    }
+  }catch(e){
+    if($('proj-status')) $('proj-status').textContent = e.message;
+  }
+}
+if($('proj-recargar-btn')) $('proj-recargar-btn').onclick = cargarProyectosHud;
+if($('proj-guardar-btn')) $('proj-guardar-btn').onclick = async () => {
+  const nombre = ($('proj-nombre')?.value || '').trim();
+  const desc = ($('proj-descripcion')?.value || '').trim();
+  if(!nombre || !desc){
+    if($('proj-status')) $('proj-status').textContent = 'Indicá nombre y descripción del proyecto.';
+    return;
+  }
+  const res = await post('/api/memory', {
+    action:'add',
+    categoria:'proyectos',
+    titulo:nombre,
+    proyecto:nombre,
+    contenido:desc,
+    reemplazar_contradiccion:true,
+    metadata:{
+      tecnologias:$('proj-tecnologias')?.value || '',
+      estado:$('proj-estado')?.value || 'activo',
+      objetivos:$('proj-objetivos')?.value || '',
+    },
+  });
+  if(res){
+    if($('proj-status')) $('proj-status').textContent = res.mensaje || 'Proyecto guardado.';
+    $('proj-nombre').value = '';
+    $('proj-descripcion').value = '';
+    cargarProyectosHud();
+    actualizarResumenDashboard();
+  }
+};
+
+async function cargarModelosLocalesHud(){
+  const cont = $('models-local-list');
+  if(!cont) return;
+  try{
+    const d = await apiGet('/api/models');
+    if($('models-data-dir')) $('models-data-dir').value = d.data_dir || '';
+    if($('models-dir')) $('models-dir').value = d.models_dir || '';
+    cont.replaceChildren();
+    for(const m of d.models || []){
+      const card = document.createElement('article');
+      card.className = 'proj-card';
+      card.innerHTML = `<div class="proj-card-head"><h4>${m.nombre}</h4><span class="proj-badge">${m.descargado ? 'Descargado' : 'Pendiente'}</span></div>` +
+        `<p class="hint">Tipo: ${m.tipo} · Tamaño aprox.: ${m.tamano_aprox_mb} MB</p>` +
+        `<p class="hint" style="word-break:break-all">${m.ruta}</p>`;
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = m.descargado ? '' : 'pri';
+      btn.textContent = m.descargado ? 'Verificar / Re-descargar' : 'Descargar ahora';
+      btn.onclick = async () => {
+        if($('models-status')) $('models-status').textContent = `Descargando ${m.nombre}…`;
+        const res = await post('/api/models', {action:'download', id:m.id});
+        if(res){
+          if($('models-status')) $('models-status').textContent = `Modelo listo en ${res.path}`;
+          cargarModelosLocalesHud();
+        }
+      };
+      card.append(btn);
+      cont.append(card);
+    }
+  }catch(e){
+    if($('models-status')) $('models-status').textContent = e.message;
+  }
+}
+if($('models-refresh')) $('models-refresh').onclick = cargarModelosLocalesHud;
+if($('models-save-dirs')) $('models-save-dirs').onclick = async () => {
+  const res = await post('/api/models', {
+    action:'set_dirs',
+    data_dir:$('models-data-dir')?.value || '',
+    models_dir:$('models-dir')?.value || '',
+  });
+  if(res && $('models-status')) $('models-status').textContent = `Carpetas actualizadas: ${res.models_dir}`;
+};
+
+async function actualizarResumenDashboard(){
+  try{
+    const [mem, cfg] = await Promise.all([
+      apiGet('/api/memory'),
+      fetch('/settings?t=' + encodeURIComponent(T), {headers:{'X-Token':T}}).then(r => r.json()).catch(() => null),
+    ]);
+    if(mem?.stats){
+      const total = mem.stats.total || 0;
+      const proy = mem.stats.por_categoria?.proyectos || 0;
+      if($('dash-memoria-resumen')) $('dash-memoria-resumen').textContent = `${total} recuerdo(s)`;
+      if($('dash-proyectos-resumen')) $('dash-proyectos-resumen').textContent = `${proy} proyecto(s) activo(s)`;
+    }
+    if(cfg){
+      if($('dash-usuario-saludo')) $('dash-usuario-saludo').textContent = cfg.nombre_usuario ? `Usuario: ${cfg.nombre_usuario}` : 'Primer inicio pendiente';
+      if($('dash-tts-estado')) $('dash-tts-estado').textContent = cfg.proveedor_tts || 'Voz local';
+      if($('dash-ia-modelo')) $('dash-ia-modelo').textContent = modeloDeProveedor(cfg.proveedor, cfg) || cfg.proveedor;
+      if($('dash-ia-proveedor')) $('dash-ia-proveedor').textContent = `Proveedor: ${cfg.proveedor}`;
+      aplicarTema(cfg.tema_hud || 'cian');
+    }
+  }catch(_e){}
+}
+
 async function inicializarChatsHud(){
   try{
     const resultado = await apiGet('/api/chats');
@@ -4018,12 +4801,13 @@ async function inicializarChatsHud(){
       if(!abierto) return;
       chat = abierto.chat;
     }
-    mostrarChat(chat);
+    mostrarChat(chat, false);
   }catch(error){
     $('chats-status').textContent = `No pude cargar los chats: ${error.message}`;
   }
 }
 inicializarChatsHud();
+actualizarResumenDashboard();
 
 </script>
 </body>

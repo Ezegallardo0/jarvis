@@ -20,6 +20,8 @@ from typing import Any
 import httpx
 
 GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth"
+_OAUTH_SERVERS_LOCK = threading.Lock()
+_OAUTH_SERVERS = []
 GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token"
 GOOGLE_REVOKE_URL = "https://oauth2.googleapis.com/revoke"
 GOOGLE_USERINFO_URL = "https://www.googleapis.com/oauth2/v2/userinfo"
@@ -158,6 +160,8 @@ def iniciar_oauth_escritorio(timeout_segundos: int = 120) -> dict[str, Any]:
     redirect_uri = f"http://127.0.0.1:{puerto}/callback"
 
     hilo = threading.Thread(target=servidor.serve_forever, daemon=True)
+    with _OAUTH_SERVERS_LOCK:
+        _OAUTH_SERVERS.append((servidor, hilo, evento))
     hilo.start()
     try:
         query = urllib.parse.urlencode(
@@ -177,8 +181,14 @@ def iniciar_oauth_escritorio(timeout_segundos: int = 120) -> dict[str, Any]:
         if not evento.wait(timeout=timeout_segundos):
             raise GoogleAuthError("Tiempo de espera agotado esperando la autorización de Google.")
     finally:
-        servidor.shutdown()
-        servidor.server_close()
+        try:
+            servidor.shutdown()
+        finally:
+            servidor.server_close()
+            with _OAUTH_SERVERS_LOCK:
+                _OAUTH_SERVERS[:] = [
+                    item for item in _OAUTH_SERVERS if item[0] is not servidor
+                ]
 
     if resultado.get("error"):
         raise GoogleAuthError(f"Autorización cancelada o rechazada: {resultado['error']}")
@@ -222,6 +232,28 @@ def iniciar_oauth_escritorio(timeout_segundos: int = 120) -> dict[str, Any]:
 
     _guardar_secreto(KEYRING_TOKEN_KEY, tokens)
     return estado_conexion()
+
+
+def detener_oauth_activo() -> None:
+    """Interrumpe y libera los servidores locales de autorización activos."""
+    with _OAUTH_SERVERS_LOCK:
+        servidores = list(_OAUTH_SERVERS)
+        _OAUTH_SERVERS.clear()
+    errores = []
+    for servidor, hilo, evento in servidores:
+        evento.set()
+        try:
+            servidor.shutdown()
+        except Exception as error:
+            errores.append(f"shutdown OAuth: {error}")
+        try:
+            servidor.server_close()
+        except Exception as error:
+            errores.append(f"socket OAuth: {error}")
+        if hilo.is_alive() and hilo is not threading.current_thread():
+            hilo.join(timeout=2)
+    if errores:
+        raise RuntimeError("No pude cerrar todos los recursos OAuth: " + "; ".join(errores))
 
 
 def _refrescar_token(tokens: dict[str, Any]) -> dict[str, Any]:

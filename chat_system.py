@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import contextlib
 import datetime
+import json
+import re
 import sqlite3
 import threading
 import uuid
@@ -53,10 +55,25 @@ class ChatStore:
                         created_at TEXT NOT NULL,
                         updated_at TEXT NOT NULL,
                         resumen TEXT NOT NULL DEFAULT '',
-                        resumen_hasta INTEGER
+                        resumen_hasta INTEGER,
+                        proyectos_relacionados TEXT NOT NULL DEFAULT '[]',
+                        recuerdos_relacionados TEXT NOT NULL DEFAULT '[]'
                     )
                     """
                 )
+                cols_conv = {
+                    r["name"]
+                    for r in conn.execute("PRAGMA table_info(conversaciones)").fetchall()
+                }
+                if "proyectos_relacionados" not in cols_conv:
+                    conn.execute(
+                        "ALTER TABLE conversaciones ADD COLUMN proyectos_relacionados TEXT NOT NULL DEFAULT '[]'"
+                    )
+                if "recuerdos_relacionados" not in cols_conv:
+                    conn.execute(
+                        "ALTER TABLE conversaciones ADD COLUMN recuerdos_relacionados TEXT NOT NULL DEFAULT '[]'"
+                    )
+                conn.execute("PRAGMA user_version = 2")
                 conn.execute(
                     """
                     CREATE TABLE IF NOT EXISTS mensajes (
@@ -79,12 +96,22 @@ class ChatStore:
     def _conversacion(row: sqlite3.Row | None) -> dict[str, Any] | None:
         if row is None:
             return None
+        try:
+            proyectos = json.loads(row["proyectos_relacionados"] or "[]") if "proyectos_relacionados" in row.keys() else []
+        except Exception:
+            proyectos = []
+        try:
+            recuerdos = json.loads(row["recuerdos_relacionados"] or "[]") if "recuerdos_relacionados" in row.keys() else []
+        except Exception:
+            recuerdos = []
         return {
             "id": row["id"],
             "titulo": row["titulo"],
             "created_at": row["created_at"],
             "updated_at": row["updated_at"],
             "resumen": row["resumen"],
+            "proyectos_relacionados": proyectos if isinstance(proyectos, list) else [],
+            "recuerdos_relacionados": recuerdos if isinstance(recuerdos, list) else [],
         }
 
     def crear(self, titulo: str = "Nuevo chat") -> dict[str, Any]:
@@ -288,3 +315,73 @@ class ChatStore:
                 (resumen, int(hasta), str(chat_id)),
             )
         return cur.rowcount > 0
+
+    def vincular_contexto(
+        self,
+        chat_id: str,
+        proyecto: str = "",
+        recuerdo_id: int | None = None,
+    ) -> dict[str, Any] | None:
+        """Asocia un proyecto o recuerdo a una conversación existente."""
+        self.inicializar()
+        with self._lock, self._conectar() as conn:
+            row = conn.execute(
+                "SELECT * FROM conversaciones WHERE id = ?", (str(chat_id),)
+            ).fetchone()
+            conv = self._conversacion(row)
+            if conv is None:
+                return None
+            proyectos = list(conv["proyectos_relacionados"])
+            recuerdos = list(conv["recuerdos_relacionados"])
+            proy_limpio = str(proyecto or "").strip()
+            if proy_limpio and proy_limpio not in proyectos:
+                proyectos.append(proy_limpio)
+            if recuerdo_id is not None and int(recuerdo_id) not in recuerdos:
+                recuerdos.append(int(recuerdo_id))
+            conn.execute(
+                "UPDATE conversaciones SET proyectos_relacionados = ?, recuerdos_relacionados = ? WHERE id = ?",
+                (
+                    json.dumps(proyectos, ensure_ascii=False),
+                    json.dumps(recuerdos, ensure_ascii=False),
+                    str(chat_id),
+                ),
+            )
+            row = conn.execute(
+                "SELECT * FROM conversaciones WHERE id = ?", (str(chat_id),)
+            ).fetchone()
+        return self._conversacion(row)
+
+    def buscar_contexto_cruzado(
+        self,
+        consulta: str,
+        excluir_chat_id: str | None = None,
+        limite: int = 3,
+    ) -> list[dict[str, Any]]:
+        """Recupera resúmenes o fragmentos relevantes de otros chats previos."""
+        self.inicializar()
+        palabras = [p for p in re.findall(r"[a-zA-ZáéíóúñÁÉÍÓÚÑ0-9_]{3,}", str(consulta or ""))]
+        if not palabras:
+            return []
+        palabras = palabras[:6]
+        coincidencias: dict[str, dict[str, Any]] = {}
+        with self._lock, self._conectar() as conn:
+            for palabra in palabras:
+                patron = f"%{palabra}%"
+                rows = conn.execute(
+                    """
+                    SELECT DISTINCT c.* FROM conversaciones c
+                    LEFT JOIN mensajes m ON m.conversacion_id = c.id
+                    WHERE (? IS NULL OR c.id != ?)
+                      AND (c.titulo LIKE ? OR c.resumen LIKE ? OR m.contenido LIKE ?)
+                    ORDER BY c.updated_at DESC
+                    LIMIT ?
+                    """,
+                    (excluir_chat_id, excluir_chat_id, patron, patron, patron, int(limite)),
+                ).fetchall()
+                for row in rows:
+                    conv = self._conversacion(row)
+                    if conv and conv["id"] not in coincidencias:
+                        coincidencias[conv["id"]] = conv
+                        if len(coincidencias) >= limite:
+                            return list(coincidencias.values())
+        return list(coincidencias.values())

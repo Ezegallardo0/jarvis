@@ -16,6 +16,7 @@ Asistente para Windows. El reconocimiento de voz tradicional corre localmente co
    venv\Scripts\activate
    pip install -r requirements.txt
    ```
+   Jarvis inicia siempre con `venv\Scripts\python.exe` o `pythonw.exe`, aunque `python` en otra terminal apunte a una instalación global. Instalá las dependencias con el entorno `venv` activado; instalar sherpa-onnx en el Python global no lo hace visible dentro del entorno aislado. `run.bat` también comprueba sherpa-onnx y ejecuta la instalación declarada si falta en ese entorno.
 4. Descargá el modelo de voz una sola vez, de forma explícita:
    ```
    python download_sherpa_model.py
@@ -29,7 +30,11 @@ Asistente para Windows. El reconocimiento de voz tradicional corre localmente co
 
 ## Uso
 
+- El HUD incorpora Inicio, Asistente, Chat, Chats recientes, Memoria, Proyectos, **Agentes**, Automatizaciones, Integraciones, Modelos de IA, **Registros** y Configuración. Las vistas mantienen los chats y recuerdos existentes al navegar.
+- El panel **Agentes** incluye agentes integrados de conversación, investigación, automatización y monitoreo, además de agentes personalizados persistentes. Las ejecuciones se guardan en `~/.jarvis/agents.db` y utilizan el cerebro, las herramientas y la memoria ya configurados.
+
 - Doble clic en `run.vbs` para abrir directamente el HUD en modo voz; también podés escribir en el chat y Jarvis responderá hablando, salvo que actives explícitamente **modo silencio**. Cada inicio crea una conversación nueva; los chats anteriores permanecen en **Chats recientes** y la memoria general no se reinicia. En el primer inicio, JARVIS pregunta por voz cómo querés que te llame y guarda el nombre localmente en `~/.jarvis/preferencias_usuario.json`; podés modificarlo desde **Configuración > General**. En los siguientes inicios, saluda usando ese nombre y la voz configurada. Si el micrófono no está disponible durante la configuración inicial, podés escribir el nombre en el diálogo de respaldo. Si activaste la espera de la palabra “Jarvis” al iniciar Windows, se conserva ese modo en segundo plano para detectar la palabra. Si el micrófono se interrumpe, Jarvis informa el error y reintenta conectarlo; si el problema continúa, revisá la entrada en Ajustes. El indicador de IA permanece «Sin verificar» hasta que una solicitud o prueba confirme la conexión; si el proveedor falla, Jarvis muestra el error y mantiene activo el Core local. El panel **Configuración** organiza los ajustes en General, Personalización, Inteligencia Artificial, Conexiones, Control del Sistema, Motor JARVIS y API Keys. Las claves de IA se guardan en el Administrador de credenciales de Windows. Cloudflare requiere un Account ID en Conexiones. Se prueban primero el dispositivo elegido o el predeterminado de Windows; después se prueban APIs de audio alternativas evitando WDM-KS. En Personalización se puede ajustar la sensibilidad de detección y elegir dispositivos de entrada y salida. Si cambiás micrófono, la carpeta del modelo sherpa-onnx o el proveedor/modelo de IA mientras Jarvis está activo, reinicialo para aplicar esos cambios.
+- El botón del micrófono pausa toda la captura local y LIVE, detiene la voz en curso y libera el reconocedor; la escucha solo vuelve al pulsar **Reanudar micrófono**. **Cerrar Jarvis** abre una confirmación propia del HUD y, al confirmar, apaga el audio y el servidor local de esta sesión.
 
 **Arquitectura de voz:** el modo tradicional captura y detecta fin de habla localmente, y transcribe los bloques de audio con sherpa-onnx. **JARVIS LIVE** usa por defecto Gemini Live nativo: captura PCM16 mono a 16 kHz, mantiene una sesión WebSocket, recibe PCM16 a 24 kHz y lo reproduce en bloques de 20 ms. Gemini gestiona audio-a-audio, VAD del proveedor, transcripciones opcionales, interrupciones, contexto comprimido y llamadas a las herramientas registradas. El VAD local limpia la cola de reproducción al detectar que el usuario empieza a hablar; la sesión del proveedor cancela su turno según su soporte. OpenAI GPT-Live es seleccionable como alternativa, con PCM16 a 24 kHz y delegación cliente para ejecutar el Core Engine. En OpenAI, el fin de audio se estima tras 600 ms sin nuevos fragmentos; es una heurística local, no una confirmación del proveedor. Cambiar de proveedor reinicia la sesión nativa, pero conserva el historial textual disponible.
 
@@ -109,7 +114,9 @@ En `tools.py`, escribí una función y decorala con `@herramienta(...)`. El mode
 Al iniciar Jarvis se abre únicamente una ventana tipo aplicación con el HUD: reactor animado que reacciona al estado (escuchando, procesando, respondiendo), medidores de CPU/memoria/disco/batería, subsistemas, chat, Spotify y pantalla compartida. Funciona sin internet (salvo la portada de Spotify).
 
 - Se abre con Edge o Chrome en modo aplicación. La interfaz nativa anterior ya no se muestra.
+- La barra lateral permite cambiar entre Inicio, Asistente, Chat, Chats recientes, Memoria, Proyectos, Automatizaciones, Integraciones, Modelos de IA y Configuración; Inicio muestra el panel general y Asistente conserva la pantalla de voz/chat.
 - Las confirmaciones (ejecutar comandos, bloquear pantalla) aparecen como cuadro Sí/Cancelar dentro del HUD.
+- **Pausar micrófono** detiene la captura y LIVE; **Cerrar Jarvis** solicita confirmación en un diálogo propio antes de terminar la aplicación.
 - El interruptor "Pantalla compartida" muestra una vista previa en vivo y habilita `ver_pantalla`.
 - **Spotify:** creá una app en https://developer.spotify.com/dashboard, agregá la redirect URI `http://127.0.0.1:8888/callback` y pegá el Client ID en **Configurar sistema**. No hace falta el secret. Controlar la reproducción requiere cuenta Premium.
 - Seguridad: el HUD solo escucha en `127.0.0.1` y exige un token aleatorio por sesión; ninguna página web externa puede mandarle órdenes.

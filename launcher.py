@@ -84,6 +84,8 @@ class Lanzador:
         self.cerrando = threading.Event()
         self.pedidos = queue.Queue()
         self.chat_store = chat_system.ChatStore()
+        import agent_system
+        self.agent_store = agent_system.obtener_store()
         self.active_chat_id = self.chat_store.crear()["id"]
         self._pedidos_lock = threading.Lock()
         self._pedido_en_curso = False
@@ -95,6 +97,8 @@ class Lanzador:
         self._respuesta_lista.set()
         self.live_activo = False
         self.live_silenciado = False
+        self._escucha_pausada = threading.Event()
+        self._modo_antes_pausa = "voz"
         self._live_cancelar_generacion = threading.Event()
         self.bus = ui.Bus()
         self.hud_servidor = None
@@ -1818,6 +1822,9 @@ class Lanzador:
         self.raiz.after(0, self.estado.set, estado)
 
     def iniciar(self, modo="voz"):
+        cerrando = getattr(self, "cerrando", None)
+        if cerrando is not None and cerrando.is_set():
+            return False
         if self.asistente_activo:
             return True
         import tools
@@ -1997,6 +2004,12 @@ class Lanzador:
         if not texto:
             print("[chat] Se descartó un mensaje vacío; no se ejecutará ningún comando.")
             return False
+        pausada = getattr(self, "_escucha_pausada", None)
+        cerrando = getattr(self, "cerrando", None)
+        if (cerrando is not None and cerrando.is_set()) or (
+            origen == "voz" and pausada is not None and pausada.is_set()
+        ):
+            return False
         import tools
 
         chat_id = chat_id or getattr(self, "active_chat_id", None)
@@ -2162,6 +2175,17 @@ class Lanzador:
                 return ""
         return nombre["valor"]
 
+    @staticmethod
+    def _saludo_segun_horario(nombre, hora=None):
+        hora_actual = datetime.now().hour if hora is None else int(hora)
+        if 5 <= hora_actual < 12:
+            prefijo = "Buenos días"
+        elif 12 <= hora_actual < 20:
+            prefijo = "Buenas tardes"
+        else:
+            prefijo = "Buenas noches"
+        return f"{prefijo}, {nombre}. {config.NOMBRE} está listo."
+
     def _saludar_al_iniciar(self, oido):
         if getattr(self, "_saludo_inicio_reproducido", False):
             return
@@ -2170,7 +2194,7 @@ class Lanzador:
 
         nombre = config.NOMBRE_USUARIO.strip()
         if not nombre:
-            pregunta = "Hola. ¿Cómo te gustaría que te llame?"
+            pregunta = "Hola. Antes de comenzar, ¿cómo te gustaría que te llame?"
             self._agregar_mensaje(config.NOMBRE, pregunta)
             error_voz = self._hablar(pregunta)
             if error_voz:
@@ -2207,7 +2231,7 @@ class Lanzador:
             else:
                 saludo = "Estoy listo para ayudarte."
         else:
-            saludo = f"Hola, {nombre}. Estoy listo para ayudarte."
+            saludo = self._saludo_segun_horario(nombre)
 
         self._agregar_mensaje(config.NOMBRE, saludo)
         error_voz = self._hablar(saludo)
@@ -2309,19 +2333,39 @@ class Lanzador:
                     self._estado("Micrófono no disponible. Reintentando la conexión...")
                 self._publicar_info()
             else:
-                self.oido = oido
-            if self.modo == "espera":
+                with self._modo_lock:
+                    pausada = getattr(
+                        self, "_escucha_pausada", threading.Event()
+                    ).is_set()
+                    if self.cerrando.is_set() or pausada or self.modo not in (
+                        "voz",
+                        "espera",
+                    ):
+                        oido.cerrar()
+                        oido = None
+                    else:
+                        self.oido = oido
+            pausada_actual = getattr(
+                self, "_escucha_pausada", threading.Event()
+            ).is_set()
+            if oido is None and pausada_actual:
+                self._publicar_info()
+                self.bus.publish("estado", valor="espera", texto="Micrófono pausado.")
+            if (
+                self.modo == "espera"
+                and not pausada_actual
+            ):
                 self._publicar_info()
                 self._estado("En segundo plano. Di “Jarvis” para activarme.")
                 self._iniciar_escucha(oido)
                 return
-            if self.ia_estado == "error":
+            if oido is not None and self.ia_estado == "error":
                 self._agregar_mensaje(
                     config.NOMBRE,
                     "Core local activo. La IA no está disponible; puedo atender los comandos locales reconocidos.",
                 )
             self._publicar_info()
-            if getattr(self, "_saludo_inicio_pendiente", False):
+            if oido is not None and getattr(self, "_saludo_inicio_pendiente", False):
                 self._saludar_al_iniciar(oido)
             elif oido is not None:
                 self._estado(
@@ -2343,8 +2387,12 @@ class Lanzador:
                 error_voz = self._hablar(saludo)
                 if error_voz:
                     self._estado(error_voz)
-            self._iniciar_escucha(oido)
-            if getattr(self, "live_activo", False):
+            if (
+                not pausada_actual
+                and self.modo == "voz"
+            ):
+                self._iniciar_escucha(oido)
+            if oido is not None and getattr(self, "live_activo", False):
                 self._publicar_live("listening")
 
         while not self.cerrando.is_set() and self.asistente_activo:
@@ -2413,7 +2461,7 @@ class Lanzador:
                     if config.VOZ_SILENCIADA
                     else "Escuchando; hablá cuando quieras."
                 )
-                if not config.VOZ_SILENCIADA and self.modo == "voz":
+                if not config.VOZ_SILENCIADA and config.USAR_VOZ:
                     self._hablar(respuesta_modo)
                 with self._pedidos_lock:
                     self._pedido_en_curso = False
@@ -2750,6 +2798,13 @@ class Lanzador:
         if getattr(self, "live_silenciado", False):
             oido = None
         with bloqueo_tts:
+            if (
+                self.cerrando.is_set()
+                or getattr(
+                    self, "_escucha_pausada", threading.Event()
+                ).is_set()
+            ):
+                return None
             self.bus.publish("estado", valor="hablando", texto="Respondiendo…")
             if oido:
                 oido.pausar_escucha.set()
@@ -2797,8 +2852,21 @@ class Lanzador:
                     oido.pausar_escucha.clear()
                 self.bus.publish(
                     "estado",
-                    valor="escuchando" if oido else "espera",
-                    texto="",
+                    valor=(
+                        "espera"
+                        if self.cerrando.is_set()
+                        or getattr(
+                            self, "_escucha_pausada", threading.Event()
+                        ).is_set()
+                        else "escuchando" if oido else "espera"
+                    ),
+                    texto=(
+                        "Micrófono pausado."
+                        if getattr(
+                            self, "_escucha_pausada", threading.Event()
+                        ).is_set()
+                        else ""
+                    ),
                 )
                 if getattr(self, "live_activo", False):
                     self._publicar_live(
@@ -2806,6 +2874,10 @@ class Lanzador:
                     )
 
     def _iniciar_escucha(self, oido):
+        if self.cerrando.is_set() or getattr(
+            self, "_escucha_pausada", threading.Event()
+        ).is_set():
+            return
         if self._escucha_hilo and self._escucha_hilo.is_alive():
             return
         self._escucha_hilo = threading.Thread(
@@ -2814,10 +2886,32 @@ class Lanzador:
         self._escucha_hilo.start()
 
     def _escuchar(self, oido):
+        try:
+            self._escuchar_bucle(oido)
+        finally:
+            pausada = getattr(
+                self, "_escucha_pausada", threading.Event()
+            ).is_set()
+            if pausada or self.cerrando.is_set():
+                with self._modo_lock:
+                    actual = self.oido is oido
+                    if actual:
+                        self.oido = None
+                if oido is not None:
+                    try:
+                        oido.cerrar()
+                    except Exception as error:
+                        print(f"[audio] No pude cerrar el reconocedor: {error}")
+
+    def _escuchar_bucle(self, oido):
         from sherpa_stt import SherpaSTTError
 
         espera_reconexion = 1
         while not self.cerrando.is_set():
+            if getattr(
+                self, "_escucha_pausada", threading.Event()
+            ).is_set():
+                return
             if self.modo not in ("voz", "espera"):
                 time.sleep(0.1)
                 continue
@@ -2859,7 +2953,13 @@ class Lanzador:
                     pedido = oido.esperar_activacion()
                 else:
                     pedido = oido.escuchar_continuo()
-                if self.oido is not oido or self.cerrando.is_set():
+                if (
+                    self.oido is not oido
+                    or self.cerrando.is_set()
+                    or getattr(
+                        self, "_escucha_pausada", threading.Event()
+                    ).is_set()
+                ):
                     continue
                 if modo_escucha == "espera":
                     with self._modo_lock:
@@ -2873,7 +2973,13 @@ class Lanzador:
                         continue
                 elif self.modo != "voz":
                     continue
-                if not pedido or self.cerrando.is_set():
+                if (
+                    not pedido
+                    or self.cerrando.is_set()
+                    or getattr(
+                        self, "_escucha_pausada", threading.Event()
+                    ).is_set()
+                ):
                     continue
                 if voice.normalizar(pedido).strip() in {
                     "cerrar jarvis",
@@ -2899,6 +3005,10 @@ class Lanzador:
                     pass
                 espera_reconexion = 1
             except SherpaSTTError as error:
+                if self.cerrando.is_set() or getattr(
+                    self, "_escucha_pausada", threading.Event()
+                ).is_set():
+                    return
                 with self._modo_lock:
                     es_escucha_actual = self.oido is oido
                     if es_escucha_actual:
@@ -2916,6 +3026,10 @@ class Lanzador:
                 self._estado("Reconocimiento local detenido. Podés seguir por texto.")
                 return
             except Exception as error:
+                if self.cerrando.is_set() or getattr(
+                    self, "_escucha_pausada", threading.Event()
+                ).is_set():
+                    return
                 with self._modo_lock:
                     es_escucha_actual = self.oido is oido
                     if es_escucha_actual:
@@ -2942,24 +3056,132 @@ class Lanzador:
     def alternar_modo(self):
         if not self.asistente_activo:
             return self.iniciar("voz")
+        pausada = getattr(self, "_escucha_pausada", None)
+        if pausada is None:
+            pausada = self._escucha_pausada = threading.Event()
+        if pausada.is_set():
+            return self._reanudar_escucha()
+        if self.modo in ("voz", "espera") or self.live_activo:
+            return self._pausar_escucha()
+        return self._reanudar_escucha()
+
+    def _pausar_escucha(self):
+        pausada = getattr(self, "_escucha_pausada", None)
+        if pausada is None:
+            pausada = self._escucha_pausada = threading.Event()
         with self._modo_lock:
-            if self.modo == "voz":
-                self.modo = "texto"
-                if self.oido is not None:
-                    self.oido.pausar_escucha.set()
-                mensaje = "Modo texto activo. El micrófono está pausado."
-            else:
-                self.modo = "voz"
-                if self.oido is not None:
-                    self.oido.pausar_escucha.clear()
-                else:
-                    self._iniciar_escucha(None)
-                mensaje = "Modo voz activo. Hablá o escribí a Jarvis."
+            if pausada.is_set():
+                return True
+            modo_anterior = self.modo
+            if self.live_activo:
+                modo_anterior = self._live_previous_mode
+            self._modo_antes_pausa = (
+                modo_anterior if modo_anterior in ("voz", "espera") else "voz"
+            )
+            pausada.set()
+            self.modo = "texto"
+            oido = self.oido
+            manager = self._live_manager
+            self._live_manager = None
+            self.live_activo = False
+            self.live_silenciado = False
+            self._live_cancelar_generacion.set()
+            if oido is not None:
+                oido.pausar_escucha.set()
+                oido.microfono_silenciado.set()
+        if manager is not None:
+            try:
+                manager.stop()
+            except Exception as error:
+                print(f"[live] No pude detener la sesión al pausar: {error}")
+        try:
+            voice.detener_audio()
+        except Exception as error:
+            print(f"[audio] No pude detener la reproducción al pausar: {error}")
+        hilo_live = getattr(self, "_live_thread", None)
+        if hilo_live and hilo_live.is_alive() and hilo_live is not threading.current_thread():
+            hilo_live.join(timeout=3)
+        if hilo_live and hilo_live.is_alive():
+            print("[live] La sesión sigue finalizando después de solicitar la pausa.")
+        self._descartar_pedidos_de_voz()
+        escucha = getattr(self, "_escucha_hilo", None)
+        if escucha and escucha.is_alive() and escucha is not threading.current_thread():
+            escucha.join(timeout=2)
+        if escucha and escucha.is_alive():
+            print("[audio] La escucha sigue finalizando después de solicitar la pausa.")
+        if oido is not None and (not escucha or not escucha.is_alive()):
+            try:
+                oido.cerrar()
+            except Exception as error:
+                print(f"[audio] No pude cerrar el reconocedor al pausar: {error}")
+            with self._modo_lock:
+                if self.oido is oido:
+                    self.oido = None
+        self._live_state = "idle"
+        self._publicar_live("idle")
         self._publicar_info()
-        self._estado(mensaje)
+        self.bus.publish("estado", valor="espera", texto="Micrófono pausado.")
         return True
 
+    def _reanudar_escucha(self):
+        pausada = getattr(self, "_escucha_pausada", None)
+        if pausada is None:
+            pausada = self._escucha_pausada = threading.Event()
+        if self.cerrando.is_set():
+            return False
+        escucha = getattr(self, "_escucha_hilo", None)
+        if escucha and escucha.is_alive() and escucha is not threading.current_thread():
+            escucha.join(timeout=2)
+            if escucha.is_alive():
+                self._estado(
+                    "Todavía estoy liberando el micrófono. Volvé a reanudar en un momento."
+                )
+                return False
+        voice.reanudar_audio()
+        with self._modo_lock:
+            if not pausada.is_set() and self.modo == "voz":
+                return True
+            modo = getattr(self, "_modo_antes_pausa", "voz")
+            self.modo = modo if modo in ("voz", "espera") else "voz"
+            pausada.clear()
+            oido = self.oido
+            if oido is not None:
+                oido.microfono_silenciado.clear()
+                oido.pausar_escucha.clear()
+        self._iniciar_escucha(oido)
+        self._publicar_info()
+        self._estado(
+            "En segundo plano. Di “Jarvis” para activarme."
+            if self.modo == "espera"
+            else "Micrófono activo. Hablá normalmente; Jarvis te escucha."
+        )
+        return True
+
+    def _descartar_pedidos_de_voz(self):
+        with self._pedidos_lock:
+            pendientes = []
+            while True:
+                try:
+                    solicitud = self.pedidos.get_nowait()
+                except queue.Empty:
+                    break
+                if len(solicitud) > 1 and solicitud[1] == "voz":
+                    solicitud_id = solicitud[3] if len(solicitud) > 3 else None
+                    if solicitud_id:
+                        self._finalizar_solicitud(solicitud_id, error=True)
+                else:
+                    pendientes.append(solicitud)
+            for solicitud in pendientes:
+                self.pedidos.put(solicitud)
+            if not self._pedido_en_curso and self.pedidos.empty():
+                self._respuesta_lista.set()
+
     def iniciar_live(self):
+        if getattr(
+            self, "_escucha_pausada", threading.Event()
+        ).is_set():
+            self._estado("Reanudá el micrófono antes de iniciar JARVIS LIVE.")
+            return False
         if getattr(self, "live_activo", False):
             self._publicar_live(self._live_state)
             return True
@@ -3053,7 +3275,10 @@ class Lanzador:
         manager = self._live_manager
         self._live_manager = None
         if manager is not None:
-            manager.stop()
+            try:
+                manager.stop()
+            except Exception as error:
+                print(f"[cierre] No pude detener LIVE completamente: {error}")
         with self._modo_lock:
             self.modo = self._live_previous_mode
             oido = self.oido
@@ -3338,6 +3563,33 @@ class Lanzador:
             self._publicar_live("idle")
         return True
 
+    def _ejecutar_agente_hud(self, agente, tarea):
+        """Ejecuta una tarea con el cerebro activo, sin convertir cada mensaje en una orden."""
+        if not getattr(self, "_cerebro_ready", None) or not self._cerebro_ready.is_set():
+            raise RuntimeError("El cerebro de Jarvis todavía se está preparando.")
+        cerebro = getattr(self, "cerebro", None)
+        if cerebro is None:
+            raise RuntimeError("El cerebro de Jarvis no está disponible.")
+        instruccion = str(agente.get("instruccion") or "").strip()
+        prompt = (
+            f"Agente: {agente.get('nombre', 'Personalizado')}.\n"
+            f"Tipo: {agente.get('tipo', 'personalizado')}.\n"
+            f"{instruccion + chr(10) if instruccion else ''}"
+            f"Tarea solicitada: {tarea}\n"
+            "Responde de forma natural y breve. Usa herramientas solo si la tarea las necesita "
+            "y confirma acciones importantes o ambiguas."
+        )
+        respuesta = self._responder_cerebro(cerebro, prompt)
+        respuesta = str(respuesta or "").strip()
+        if not respuesta:
+            raise RuntimeError("El agente no produjo una respuesta.")
+        self._agregar_mensaje(config.NOMBRE, respuesta)
+        self._persistir_mensaje_chat(self.active_chat_id, "assistant", respuesta)
+        error_voz = self._hablar(respuesta)
+        if error_voz:
+            raise RuntimeError(error_voz)
+        return respuesta
+
     def desde_hud(self, texto, solicitud_id=None, chat_id=None):
         texto = str(texto).strip()
         if not texto:
@@ -3349,7 +3601,7 @@ class Lanzador:
             chat_id=chat_id,
         )
         if not self.asistente_activo:
-            self.raiz.after(0, self._iniciar_texto_desde_hud)
+            self.raiz.after(0, lambda: self.iniciar("voz"))
         return True
 
     def seleccionar_chat(self, chat_id):
@@ -3386,12 +3638,12 @@ class Lanzador:
             chat_id=chat_id,
         )
         if not self.asistente_activo:
-            self.raiz.after(0, self._iniciar_texto_desde_hud)
+            self.raiz.after(0, lambda: self.iniciar("voz"))
         return True
 
     def _iniciar_texto_desde_hud(self):
         if not self.asistente_activo:
-            self.iniciar("texto")
+            self.iniciar("voz")
 
     def _activar_voz(self):
         try:
@@ -3416,6 +3668,7 @@ class Lanzador:
             self._voz_iniciando = False
             if self.cerrando.is_set() or self.modo != "voz":
                 oido.pausar_escucha.set()
+                oido.cerrar()
                 return
             self.oido = oido
             oido.pausar_escucha.clear()
@@ -4244,6 +4497,8 @@ class Lanzador:
                 seleccionar_chat=self.seleccionar_chat,
                 chat_actual=lambda: self.active_chat_id,
                 adjuntar_chat=self.adjuntar_desde_hud,
+                agent_store=self.agent_store,
+                ejecutar_agente=self._ejecutar_agente_hud,
             )
             try:
                 servidor.iniciar()
@@ -4333,30 +4588,82 @@ class Lanzador:
         self.raiz.after(2000, self._hud_vigilar)
 
     def cerrar(self):
+        if self.cerrando.is_set():
+            return
+        self.cerrando.set()
+        pausada = getattr(self, "_escucha_pausada", None)
+        if pausada is not None:
+            pausada.set()
+        self._live_cancelar_generacion.set()
+        with self._modo_lock:
+            self.modo = "texto"
+            oido = getattr(self, "oido", None)
+            if oido is not None:
+                oido.pausar_escucha.set()
+                oido.microfono_silenciado.set()
         manager = self._live_manager
         self._live_manager = None
         if manager is not None:
-            manager.stop()
+            try:
+                manager.stop()
+            except Exception as error:
+                print(f"[cierre] No pude detener LIVE completamente: {error}")
         self.live_activo = False
         with self._pedidos_lock:
             tools = sys.modules.get("tools")
             if tools is not None:
-                tools.solicitar_detencion()
+                try:
+                    tools.solicitar_detencion()
+                except Exception as error:
+                    print(f"[cierre] No pude cancelar las herramientas activas: {error}")
             while True:
                 try:
                     self.pedidos.get_nowait()
                 except queue.Empty:
                     break
-        self.cerrando.set()
-        oido = getattr(self, "oido", None)
-        if oido is not None:
-            oido.pausar_escucha.set()
+            respuesta_lista = getattr(self, "_respuesta_lista", None)
+            if respuesta_lista is not None:
+                respuesta_lista.set()
+        try:
+            voice.detener_audio()
+        except Exception as error:
+            print(f"[cierre] No pude detener completamente la reproducción: {error}")
         escucha = getattr(self, "_escucha_hilo", None)
         if escucha and escucha.is_alive() and escucha is not threading.current_thread():
-            escucha.join(timeout=2)
+            escucha.join(timeout=3)
+        if escucha and escucha.is_alive():
+            print("[cierre] El hilo de escucha no terminó dentro del tiempo esperado.")
         if oido is not None and (not escucha or not escucha.is_alive()):
-            oido.cerrar()
-        self.raiz.destroy()
+            try:
+                oido.cerrar()
+            except Exception as error:
+                print(f"[cierre] No pude liberar el reconocedor de voz: {error}")
+        hilo_live = getattr(self, "_live_thread", None)
+        if hilo_live and hilo_live.is_alive() and hilo_live is not threading.current_thread():
+            hilo_live.join(timeout=3)
+        if hilo_live and hilo_live.is_alive():
+            print("[cierre] La sesión LIVE todavía está terminando.")
+        if spotyfyTools is not None:
+            try:
+                spotyfyTools.detener()
+            except Exception as error:
+                print(f"[cierre] No pude detener la conexión de Spotify: {error}")
+        google = sys.modules.get("google_integration")
+        if google is not None:
+            try:
+                google.detener_oauth_activo()
+            except Exception as error:
+                print(f"[cierre] No pude detener OAuth local: {error}")
+        servidor = getattr(self, "hud_servidor", None)
+        if servidor is not None:
+            try:
+                servidor.detener()
+            except Exception as error:
+                print(f"[cierre] No pude detener el servidor del HUD: {error}")
+        try:
+            self.raiz.destroy()
+        except tk.TclError:
+            pass
 
 
 def _instancia_unica():

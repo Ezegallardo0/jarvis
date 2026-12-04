@@ -1,5 +1,6 @@
 """Adaptador local de reconocimiento streaming con sherpa-onnx."""
 from pathlib import Path
+import sys
 import threading
 
 import config
@@ -50,8 +51,9 @@ class SherpaStreamingRecognizer:
                 import sherpa_onnx
             except ImportError as error:
                 raise SherpaSTTError(
-                    "No está instalado sherpa-onnx. Instalá las dependencias con "
-                    "`pip install -r requirements.txt`."
+                    "No está instalado sherpa-onnx en el intérprete activo "
+                    f"«{sys.executable}». Instalalo en el entorno de Jarvis con "
+                    f"`\"{sys.executable}\" -m pip install -r requirements.txt`."
                 ) from error
 
             try:

@@ -101,13 +101,42 @@ Respuestas recibidas:
 {respuestas}"""
 
 
-def _sistema_base(consulta=""):
+def _sistema_base(consulta="", chat_id=""):
+    if not chat_id:
+        try:
+            ctx = core_engine.solicitud_actual()
+            if ctx and ctx.get("chat_id"):
+                chat_id = str(ctx["chat_id"])
+        except Exception:
+            pass
     try:
         import memory_system
 
-        memoria = memory_system.obtener_store().formatear_para_prompt(consulta)
+        memoria = memory_system.obtener_store().formatear_para_prompt(
+            consulta, conversacion_id=chat_id
+        )
     except Exception:
         memoria = "\n".join(f"- {d}" for d in tools.cargar_memoria()) or "(nada todavía)"
+    if consulta and str(consulta).strip():
+        try:
+            import chat_system
+
+            relacionados = chat_system.ChatStore().buscar_contexto_cruzado(
+                consulta, excluir_chat_id=chat_id or None, limite=2
+            )
+            resumenes = [
+                f"- [chat previo: {c['titulo']}] {c['resumen']}"
+                for c in relacionados
+                if c.get("resumen")
+            ]
+            if resumenes:
+                memoria = (
+                    (memoria if memoria != "(nada todavía)" else "")
+                    + "\n"
+                    + "\n".join(resumenes)
+                ).strip()
+        except Exception:
+            pass
     ahora = datetime.datetime.now().strftime("%A %d/%m/%Y %H:%M")
     return {
         "role": "system",

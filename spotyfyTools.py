@@ -17,6 +17,8 @@ _CACHE = config.CARPETA_DATOS / "spotify_token.json"
 _sp = None
 _lock = threading.Lock()
 _poller_activo = False
+_poller_detener = threading.Event()
+_poller_hilo = None
 
 AYUDA_CONFIG = (
     "Spotify no está configurado todavía. Creá una app en developer.spotify.com/dashboard, "
@@ -29,7 +31,7 @@ def configurado():
 
 
 def _cliente():
-    global _sp, _poller_activo
+    global _sp, _poller_activo, _poller_hilo
     if not configurado():
         raise RuntimeError(AYUDA_CONFIG)
     with _lock:
@@ -46,10 +48,23 @@ def _cliente():
                 open_browser=True,
             )
             _sp = spotipy.Spotify(auth_manager=auth, requests_timeout=10, retries=1)
-        if not _poller_activo:
+        if not _poller_activo and not _poller_detener.is_set():
             _poller_activo = True
-            threading.Thread(target=_bucle_estado, daemon=True).start()
+            _poller_hilo = threading.Thread(target=_bucle_estado, daemon=True)
+            _poller_hilo.start()
     return _sp
+
+
+def detener():
+    """Detiene el sondeo de estado iniciado por Jarvis."""
+    global _poller_activo
+
+    _poller_detener.set()
+    with _lock:
+        _poller_activo = False
+        hilo = _poller_hilo
+    if hilo and hilo.is_alive() and hilo is not threading.current_thread():
+        hilo.join(timeout=2)
 
 
 def iniciar_si_hay_sesion():
@@ -85,13 +100,13 @@ def _resumen(pb):
 
 
 def _bucle_estado():
-    while True:
+    while not _poller_detener.is_set():
         espera = 3
         try:
             PUBLICAR("spotify", **_resumen(_sp.current_playback()))
         except Exception:
             espera = 10
-        time.sleep(espera)
+        _poller_detener.wait(espera)
 
 
 def _traducir(e):

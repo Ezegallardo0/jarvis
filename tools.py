@@ -2322,12 +2322,12 @@ def eliminar_automatizacion(task_id):
 
 
 @herramienta(
-    "Guarda un dato estructurado sobre el usuario en la memoria permanente (perfil, preferencias, proyectos, tareas, conversaciones, contexto_temporal).",
+    "Guarda un dato estructurado sobre el usuario en la memoria permanente (perfil, preferencias, proyectos, tareas, decisiones, conversaciones, contexto_temporal).",
     {
         "dato": {"type": "string", "description": "El contenido o dato a recordar"},
         "categoria": {
             "type": "string",
-            "enum": ["perfil", "preferencias", "proyectos", "tareas", "conversaciones", "contexto_temporal"],
+            "enum": ["perfil", "preferencias", "proyectos", "tareas", "decisiones", "conversaciones", "contexto_temporal"],
             "description": "Categoría del recuerdo (por defecto: perfil)",
         },
         "titulo": {"type": "string", "description": "Título breve opcional"},
@@ -2347,11 +2347,21 @@ def guardar_en_memoria(
     reemplazar_contradiccion=False,
 ):
     config.CARPETA_DATOS.mkdir(parents=True, exist_ok=True)
+    chat_id = ""
+    try:
+        import core_engine
+
+        ctx = core_engine.solicitud_actual()
+        if ctx and ctx.get("chat_id"):
+            chat_id = str(ctx["chat_id"])
+    except Exception:
+        pass
     resultado = _store_memoria().agregar(
         contenido=dato,
         categoria=categoria,
         titulo=titulo,
         proyecto=proyecto,
+        conversacion_id=chat_id,
         reemplazar_contradiccion=bool(reemplazar_contradiccion),
     )
     return resultado["mensaje"]
@@ -2363,7 +2373,7 @@ def guardar_en_memoria(
         "consulta": {"type": "string", "description": "Palabras clave a buscar"},
         "categoria": {
             "type": "string",
-            "enum": ["", "perfil", "preferencias", "proyectos", "tareas", "conversaciones", "contexto_temporal"],
+            "enum": ["", "perfil", "preferencias", "proyectos", "tareas", "decisiones", "conversaciones", "contexto_temporal"],
             "description": "Filtrar por categoría",
         },
         "proyecto": {"type": "string", "description": "Filtrar por nombre de proyecto"},

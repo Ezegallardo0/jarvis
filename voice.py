@@ -24,6 +24,55 @@ _PIPER_FILES = {
 }
 _PIPER_VOICE = None
 _PIPER_LOCK = threading.RLock()
+_TTS_ENGINES_LOCK = threading.Lock()
+_TTS_ENGINES = []
+_AUDIO_STATE_LOCK = threading.Lock()
+_AUDIO_GENERATION = 0
+_AUDIO_PAUSED = False
+_AUDIO_CONTEXT = threading.local()
+
+
+def detener_audio():
+    """Detiene la reproducción de JARVIS y los motores TTS locales activos."""
+    global _AUDIO_GENERATION, _AUDIO_PAUSED
+
+    with _AUDIO_STATE_LOCK:
+        _AUDIO_GENERATION += 1
+        _AUDIO_PAUSED = True
+    import sounddevice as sd
+
+    errores = []
+    try:
+        sd.stop()
+    except Exception as error:
+        errores.append(f"audio: {error}")
+    with _TTS_ENGINES_LOCK:
+        motores = list(_TTS_ENGINES)
+    for motor in motores:
+        try:
+            motor.stop()
+        except Exception as error:
+            errores.append(f"TTS: {error}")
+    if errores:
+        raise RuntimeError(
+            "No pude detener toda la reproducción de voz: " + "; ".join(errores)
+        )
+
+
+def reanudar_audio():
+    global _AUDIO_PAUSED
+
+    with _AUDIO_STATE_LOCK:
+        _AUDIO_PAUSED = False
+
+
+def _audio_vigente():
+    with _AUDIO_STATE_LOCK:
+        if _AUDIO_PAUSED:
+            return False
+        generacion = _AUDIO_GENERATION
+    generacion_tarea = getattr(_AUDIO_CONTEXT, "generation", generacion)
+    return generacion_tarea == generacion
 
 
 @dataclass(frozen=True)
@@ -150,6 +199,34 @@ def hablar(
     cartesia_api_key=None,
     cartesia_voice_id=None,
 ):
+    with _AUDIO_STATE_LOCK:
+        if _AUDIO_PAUSED:
+            return None
+        generacion = _AUDIO_GENERATION
+    generacion_anterior = getattr(_AUDIO_CONTEXT, "generation", None)
+    _AUDIO_CONTEXT.generation = generacion
+    try:
+        return _hablar_con_audio(
+            texto,
+            api_key=api_key,
+            oido=oido,
+            cartesia_api_key=cartesia_api_key,
+            cartesia_voice_id=cartesia_voice_id,
+        )
+    finally:
+        if generacion_anterior is None:
+            del _AUDIO_CONTEXT.generation
+        else:
+            _AUDIO_CONTEXT.generation = generacion_anterior
+
+
+def _hablar_con_audio(
+    texto,
+    api_key=None,
+    oido=None,
+    cartesia_api_key=None,
+    cartesia_voice_id=None,
+):
     print(f"{config.NOMBRE}: {texto}")
     if not config.USAR_VOZ or config.VOZ_SILENCIADA:
         return None
@@ -158,6 +235,8 @@ def hablar(
         try:
             return _hablar_elevenlabs(limpio, api_key, oido)
         except Exception as error:
+            if not _audio_vigente():
+                return None
             return _usar_voz_windows(limpio, f"ElevenLabs: {error}")
     if config.PROVEEDOR_TTS == "cartesia":
         try:
@@ -168,9 +247,13 @@ def hablar(
                 voice_id=cartesia_voice_id,
             )
         except Exception as error:
+            if not _audio_vigente():
+                return None
             try:
                 _hablar_piper(limpio, oido)
             except Exception as error_piper:
+                if not _audio_vigente():
+                    return None
                 return _usar_voz_windows(
                     limpio, f"Cartesia: {error}. Piper: {error_piper}"
                 )
@@ -181,6 +264,8 @@ def hablar(
         try:
             return _hablar_piper(limpio, oido)
         except Exception as error:
+            if not _audio_vigente():
+                return None
             return _usar_voz_windows(limpio, f"Piper: {error}")
 
     try:
@@ -193,10 +278,19 @@ def hablar(
 
 
 def _hablar_windows(texto):
+    if not _audio_vigente():
+        return
     import pyttsx3
 
     motor = pyttsx3.init()
+    if not _audio_vigente():
+        motor.stop()
+        return
+    with _TTS_ENGINES_LOCK:
+        _TTS_ENGINES.append(motor)
     try:
+        if not _audio_vigente():
+            return
         for voz in motor.getProperty("voices"):
             nombre = (voz.name + voz.id).lower()
             if any(indicador in nombre for indicador in ("spanish", "español", "es-", "_es_")):
@@ -209,7 +303,12 @@ def _hablar_windows(texto):
         motor.say(texto)
         motor.runAndWait()
     finally:
-        motor.stop()
+        try:
+            motor.stop()
+        finally:
+            with _TTS_ENGINES_LOCK:
+                if motor in _TTS_ENGINES:
+                    _TTS_ENGINES.remove(motor)
 
 
 def _usar_voz_windows(texto, motivo):
@@ -318,6 +417,8 @@ def _reproducir_audio(audio, frecuencia, oido=None):
             )
         else:
             audio = np.interp(posiciones, np.arange(len(audio)), audio)
+    if not _audio_vigente():
+        return None
     if oido:
         return oido.reproducir_interrumpible(
             audio, frecuencia_salida, config.AUDIO_SALIDA
@@ -819,7 +920,7 @@ class Oido:
     def grabar_frase(self, espera_max=None, max_seg=15):
         """Graba hasta detectar una frase completa. Devuelve audio o None si pasó espera_max sin hablar."""
         while self.pausar_escucha.is_set():
-            time.sleep(0.1)
+            return None
         np = self.np
         bloque = max(1, int(self.frecuencia * 0.1))
         pre, buf = [], []
@@ -1028,7 +1129,7 @@ class Oido:
             raise
 
         if microfono_silenciado:
-            sd.wait()
+            sd.stop()
             return None
         if not hablando:
             return None
@@ -1046,7 +1147,7 @@ class Oido:
         """Bloquea hasta oír la palabra de activación. Devuelve lo que se dijo después (puede ser '')."""
         while True:
             while self.pausar_escucha.is_set():
-                time.sleep(0.05)
+                return ""
             with self.bloqueo_audio:
                 audio = self.grabar_frase()
                 if self.pausar_escucha.is_set():
@@ -1065,7 +1166,7 @@ class Oido:
     def escuchar_continuo(self, al_transcribir=None):
         """Escucha una frase sin requerir palabra de activación."""
         while self.pausar_escucha.is_set():
-            time.sleep(0.05)
+            return ""
         while not self.pausar_escucha.is_set():
             with self.bloqueo_audio:
                 if self.pausar_escucha.is_set():

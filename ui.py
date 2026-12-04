@@ -175,6 +175,8 @@ class Servidor:
         seleccionar_chat=None,
         chat_actual=None,
         adjuntar_chat=None,
+        agent_store=None,
+        ejecutar_agente=None,
     ):
         self.bus = bus
         self.entradas = entradas
@@ -195,6 +197,11 @@ class Servidor:
         self.seleccionar_chat = seleccionar_chat
         self.chat_actual = chat_actual
         self.adjuntar_chat = adjuntar_chat
+        if agent_store is None:
+            import agent_system
+            agent_store = agent_system.obtener_store()
+        self.agent_store = agent_store
+        self.ejecutar_agente = ejecutar_agente
         self.puerto = config.HUD_PUERTO
         self.token = secrets.token_urlsafe(16)
         self.httpd = None
@@ -203,6 +210,9 @@ class Servidor:
         self._solicitudes_chat = deque()
         self._solicitudes_chat_set = set()
         self._solicitudes_chat_lock = threading.Lock()
+        self._detener = threading.Event()
+        self._servidor_hilo = None
+        self._stats_hilo = None
 
     def _registrar_actividad_hud(self):
         with self._actividad_hud_lock:
@@ -231,7 +241,7 @@ class Servidor:
 
     def _stats_loop(self):
         psutil.cpu_percent(interval=None)
-        while True:
+        while not self._detener.is_set():
             try:
                 ram = psutil.virtual_memory()
                 disco = psutil.disk_usage(str(Path.home().anchor or "/"))
@@ -246,7 +256,7 @@ class Servidor:
                 )
             except Exception:
                 pass
-            time.sleep(2)
+            self._detener.wait(2)
 
     def iniciar(self):
         if self.httpd is not None:
@@ -431,6 +441,73 @@ class Servidor:
                             "tasks": store.listar_tareas(limite=50),
                             "runs": store.historial_ejecuciones(limite=20),
                         },
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                    return self._enviar(200, "application/json; charset=utf-8", cuerpo)
+                if ruta == "/api/models":
+                    import model_manager
+
+                    cuerpo = json.dumps(
+                        {
+                            "ok": True,
+                            "models": model_manager.listar_modelos(),
+                            "data_dir": str(config.CARPETA_DATOS),
+                            "models_dir": str(model_manager.carpeta_modelos()),
+                        },
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                    return self._enviar(200, "application/json; charset=utf-8", cuerpo)
+                if ruta == "/api/agents":
+                    cuerpo = json.dumps(
+                        {
+                            "ok": True,
+                            "agents": srv.agent_store.listar(),
+                            "runs": srv.agent_store.historial(limite=50),
+                        },
+                        ensure_ascii=False,
+                    ).encode("utf-8")
+                    return self._enviar(200, "application/json; charset=utf-8", cuerpo)
+                if ruta == "/api/activity":
+                    import skills_manager
+                    import automation_service
+
+                    store = automation_service.obtener_store()
+                    actividades = [
+                        {
+                            "tipo": "agente",
+                            "titulo": run["agente_nombre"],
+                            "detalle": run["tarea"],
+                            "estado": run["estado"],
+                            "timestamp": run["started_at"],
+                        }
+                        for run in srv.agent_store.historial(limite=30)
+                    ]
+                    actividades.extend(
+                        {
+                            "tipo": "automatizacion",
+                            "titulo": tarea["title"],
+                            "detalle": tarea["status"],
+                            "estado": tarea["status"],
+                            "timestamp": tarea["updated_at"],
+                        }
+                        for tarea in store.listar_tareas(limite=30)
+                    )
+                    actividades.extend(
+                        {
+                            "tipo": "habilidad",
+                            "titulo": log["skill_id"],
+                            "detalle": log["accion"],
+                            "estado": log["estado"],
+                            "timestamp": log["timestamp"],
+                        }
+                        for log in skills_manager.obtener_manager().leer_logs(limite=30)
+                    )
+                    actividades.sort(
+                        key=lambda item: str(item.get("timestamp") or ""),
+                        reverse=True,
+                    )
+                    cuerpo = json.dumps(
+                        {"ok": True, "activity": actividades[:100]},
                         ensure_ascii=False,
                     ).encode("utf-8")
                     return self._enviar(200, "application/json; charset=utf-8", cuerpo)
@@ -1107,6 +1184,7 @@ class Servidor:
                                     categoria=datos.get("categoria", "perfil"),
                                     titulo=datos.get("titulo", ""),
                                     proyecto=datos.get("proyecto", ""),
+                                    conversacion_id=datos.get("conversacion_id", ""),
                                     metadata=datos.get("metadata") or {},
                                     reemplazar_contradiccion=bool(datos.get("reemplazar_contradiccion")),
                                 ),
@@ -1195,6 +1273,61 @@ class Servidor:
                             resultado = {"ok": False, "error": "Acción de automatización desconocida."}
                     except Exception as exc:
                         resultado = {"ok": False, "error": str(exc)}
+                elif ruta == "/api/agents":
+                    accion = datos.get("action")
+                    try:
+                        if accion == "create":
+                            agente = srv.agent_store.crear(
+                                nombre=datos.get("nombre", "Agente personalizado"),
+                                tipo=datos.get("tipo", "personalizado"),
+                                descripcion=datos.get("descripcion", ""),
+                                instruccion=datos.get("instruccion", ""),
+                                modo=datos.get("modo", "bajo_demanda"),
+                                configuracion=datos.get("configuracion") or {},
+                            )
+                            resultado = {"ok": True, "agent": agente}
+                        elif accion == "update":
+                            agente = srv.agent_store.actualizar(
+                                str(datos["id"]), datos.get("changes") or datos
+                            )
+                            resultado = {"ok": bool(agente), "agent": agente}
+                        elif accion == "delete":
+                            resultado = {"ok": srv.agent_store.eliminar(str(datos["id"]))}
+                        elif accion == "run":
+                            ejecucion = srv.agent_store.iniciar_ejecucion(
+                                str(datos["id"]), str(datos.get("task", ""))
+                            )
+                            if srv.ejecutar_agente is None:
+                                srv.agent_store.finalizar_ejecucion(
+                                    ejecucion["id"],
+                                    error="El ejecutor de agentes no está disponible.",
+                                )
+                                resultado = {
+                                    "ok": False,
+                                    "error": "El ejecutor de agentes no está disponible.",
+                                }
+                            else:
+                                try:
+                                    respuesta = srv.ejecutar_agente(
+                                        ejecucion["agente"], ejecucion["tarea"]
+                                    )
+                                    srv.agent_store.finalizar_ejecucion(
+                                        ejecucion["id"], resultado=str(respuesta or "")
+                                    )
+                                    resultado = {
+                                        "ok": True,
+                                        "run": ejecucion["id"],
+                                        "response": str(respuesta or ""),
+                                    }
+                                except Exception as exc:
+                                    srv.agent_store.finalizar_ejecucion(
+                                        ejecucion["id"], error=str(exc)
+                                    )
+                                    resultado = {"ok": False, "error": str(exc)}
+                        else:
+                            resultado = {"ok": False, "error": "Acción de agente desconocida."}
+                    except Exception as exc:
+                        resultado = {"ok": False, "error": str(exc)}
                 elif ruta == "/api/diagnostics":
                     import subprocess
                     import sys
@@ -1215,6 +1348,24 @@ class Servidor:
                         }
                     except Exception as exc:
                         resultado = {"ok": False, "error": str(exc)}
+                elif ruta == "/api/models":
+                    import model_manager
+
+                    accion = datos.get("action")
+                    try:
+                        if accion == "download":
+                            ruta_modelo = model_manager.descargar_modelo(str(datos.get("id", "")))
+                            resultado = {"ok": True, "path": str(ruta_modelo), "models": model_manager.listar_modelos()}
+                        elif accion == "set_dirs":
+                            rutas = model_manager.establecer_carpeta_almacenamiento(
+                                datos.get("data_dir") or None,
+                                datos.get("models_dir") or None,
+                            )
+                            resultado = {"ok": True, **rutas}
+                        else:
+                            resultado = {"ok": False, "error": "Acción de modelos desconocida."}
+                    except Exception as exc:
+                        resultado = {"ok": False, "error": str(exc)}
                 else:
                     return self._enviar(404, "text/plain", b"No existe")
                 self._enviar(200, "application/json", json.dumps(resultado).encode())
@@ -1229,5 +1380,22 @@ class Servidor:
                 continue
         else:
             raise OSError(f"No hay puertos libres entre {base} y {base + 24}")
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
-        threading.Thread(target=self._stats_loop, daemon=True).start()
+        self._servidor_hilo = threading.Thread(
+            target=self.httpd.serve_forever, daemon=True
+        )
+        self._stats_hilo = threading.Thread(target=self._stats_loop, daemon=True)
+        self._servidor_hilo.start()
+        self._stats_hilo.start()
+
+    def detener(self):
+        self._detener.set()
+        servidor = self.httpd
+        self.httpd = None
+        if servidor is not None:
+            try:
+                servidor.shutdown()
+            finally:
+                servidor.server_close()
+        for hilo in (self._servidor_hilo, self._stats_hilo):
+            if hilo and hilo.is_alive() and hilo is not threading.current_thread():
+                hilo.join(timeout=2)

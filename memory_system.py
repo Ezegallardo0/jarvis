@@ -28,6 +28,7 @@ CATEGORIAS_VALIDAS = (
     "preferencias",
     "proyectos",
     "tareas",
+    "decisiones",
     "conversaciones",
     "contexto_temporal",
 )
@@ -125,6 +126,7 @@ class MemoryStore:
                         titulo TEXT NOT NULL DEFAULT '',
                         contenido TEXT NOT NULL,
                         proyecto TEXT NOT NULL DEFAULT '',
+                        conversacion_id TEXT NOT NULL DEFAULT '',
                         etiquetas TEXT NOT NULL DEFAULT '[]',
                         metadata_json TEXT NOT NULL DEFAULT '{}',
                         confirmado INTEGER NOT NULL DEFAULT 1,
@@ -135,11 +137,23 @@ class MemoryStore:
                     )
                     """
                 )
+                cols = {
+                    r["name"]
+                    for r in conn.execute("PRAGMA table_info(recuerdos)").fetchall()
+                }
+                if "conversacion_id" not in cols:
+                    conn.execute(
+                        "ALTER TABLE recuerdos ADD COLUMN conversacion_id TEXT NOT NULL DEFAULT ''"
+                    )
+                conn.execute("PRAGMA user_version = 2")
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_recuerdos_categoria ON recuerdos(categoria)"
                 )
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_recuerdos_proyecto ON recuerdos(proyecto)"
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_recuerdos_conv ON recuerdos(conversacion_id)"
                 )
                 conn.commit()
             self._migrar_json_legacy()
@@ -190,6 +204,7 @@ class MemoryStore:
             "titulo": row["titulo"],
             "contenido": row["contenido"],
             "proyecto": row["proyecto"],
+            "conversacion_id": row["conversacion_id"] if "conversacion_id" in row.keys() else "",
             "etiquetas": etiquetas if isinstance(etiquetas, list) else [],
             "metadata": metadata if isinstance(metadata, dict) else {},
             "confirmado": bool(row["confirmado"]),
@@ -263,6 +278,7 @@ class MemoryStore:
         categoria: str = "perfil",
         titulo: str = "",
         proyecto: str = "",
+        conversacion_id: str = "",
         etiquetas: list[str] | None = None,
         metadata: dict[str, Any] | None = None,
         expires_at: str | None = None,
@@ -332,14 +348,15 @@ class MemoryStore:
                 cur = conn.execute(
                     """
                     INSERT INTO recuerdos
-                    (categoria, titulo, contenido, proyecto, etiquetas, metadata_json, confirmado, expires_at, created_at, updated_at)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    (categoria, titulo, contenido, proyecto, conversacion_id, etiquetas, metadata_json, confirmado, expires_at, created_at, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         cat,
                         str(titulo or "").strip(),
                         texto,
                         str(proyecto or "").strip(),
+                        str(conversacion_id or "").strip(),
                         json.dumps(etiquetas_limpias, ensure_ascii=False),
                         json.dumps(meta_limpia, ensure_ascii=False),
                         1 if confirmado else 0,
@@ -368,6 +385,7 @@ class MemoryStore:
         self,
         categoria: str | None = None,
         proyecto: str | None = None,
+        conversacion_id: str | None = None,
         incluir_expirados: bool = False,
         limite: int = 100,
     ) -> list[dict[str, Any]]:
@@ -380,6 +398,9 @@ class MemoryStore:
         if proyecto:
             filtros.append("LOWER(proyecto) = LOWER(?)")
             params.append(proyecto.strip())
+        if conversacion_id:
+            filtros.append("conversacion_id = ?")
+            params.append(str(conversacion_id).strip())
         if not incluir_expirados:
             filtros.append("(expires_at IS NULL OR expires_at > ?)")
             params.append(_ahora_iso())
@@ -501,8 +522,14 @@ class MemoryStore:
                 conn.commit()
                 return cur.rowcount > 0
 
-    def recuperar_para_conversacion(self, consulta: str = "", limite_relevantes: int = 6) -> list[dict[str, Any]]:
-        """Recupera solo perfil/preferencias esenciales + recuerdos relevantes al turno actual."""
+    def recuperar_para_conversacion(
+        self,
+        consulta: str = "",
+        conversacion_id: str = "",
+        proyectos: list[str] | None = None,
+        limite_relevantes: int = 6,
+    ) -> list[dict[str, Any]]:
+        """Recupera perfil/preferencias esenciales + recuerdos relevantes al chat y turno actual."""
         self.inicializar()
         seleccionados: dict[int, dict[str, Any]] = {}
 
@@ -515,13 +542,22 @@ class MemoryStore:
         for item in self.listar(categoria="contexto_temporal", limite=2):
             seleccionados[item["id"]] = item
 
+        # Recuerdos vinculados directamente a esta conversación o sus proyectos
+        if conversacion_id:
+            for item in self.listar(conversacion_id=conversacion_id, limite=4):
+                seleccionados[item["id"]] = item
+        for proy in proyectos or ():
+            if str(proy).strip():
+                for item in self.listar(proyecto=str(proy).strip(), limite=4):
+                    seleccionados[item["id"]] = item
+
         # Si hay consulta, buscar relevantes en todas las categorías
         if consulta and consulta.strip():
             for item in self.buscar(consulta, limite=limite_relevantes):
                 seleccionados[item["id"]] = item
         else:
-            # Sin consulta específica, incluir proyectos activos y tareas pendientes recientes
-            for cat, lim in (("proyectos", 3), ("tareas", 3)):
+            # Sin consulta específica, incluir proyectos activos, decisiones y tareas pendientes recientes
+            for cat, lim in (("proyectos", 3), ("decisiones", 2), ("tareas", 3)):
                 for item in self.listar(categoria=cat, limite=lim):
                     if item["metadata"].get("estado") in ("completada", "cancelada", "archivado"):
                         continue
@@ -540,9 +576,18 @@ class MemoryStore:
                     conn.commit()
         return resultado
 
-    def formatear_para_prompt(self, consulta: str = "") -> str:
+    def formatear_para_prompt(
+        self,
+        consulta: str = "",
+        conversacion_id: str = "",
+        proyectos: list[str] | None = None,
+    ) -> str:
         """Formatea la memoria relevante para inyectarla en el system prompt."""
-        recuerdos = self.recuperar_para_conversacion(consulta=consulta)
+        recuerdos = self.recuperar_para_conversacion(
+            consulta=consulta,
+            conversacion_id=conversacion_id,
+            proyectos=proyectos,
+        )
         if not recuerdos:
             return "(nada todavía)"
         lineas = []

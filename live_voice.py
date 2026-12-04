@@ -595,6 +595,8 @@ class _AudioBridge:
         self.on_event("playback_started", at_ms=_relative_ms(timestamp, self.tracker._origin))
 
     def close(self):
+        if self._closed:
+            return
         self._closed = True
         self.clear_output()
         for stream in (self._input_stream, self._output_stream):
@@ -635,7 +637,9 @@ class _ProviderBase:
         self._assistant_transcript = ""
         self._active_request_id = None
 
-    def _start_audio(self):
+    def _start_audio(self, stop_event=None):
+        if stop_event is not None and stop_event.is_set():
+            return False
         self.bridge = _AudioBridge(
             self.input_rate,
             self.output_rate,
@@ -644,7 +648,11 @@ class _ProviderBase:
             self.muted_event,
         )
         self.bridge.start()
+        if stop_event is not None and stop_event.is_set():
+            self.bridge.close()
+            return False
         self.on_event("audio_ready", input_rate=self.bridge.actual_input_rate)
+        return True
 
     def _audio_event(self, event, **payload):
         if event == "playback_finished":
@@ -737,7 +745,8 @@ class GeminiLiveProvider(_ProviderBase):
                             turns=history,
                             turn_complete=False,
                         )
-                self._start_audio()
+                if not self._start_audio(stop_event):
+                    return
                 receive_task = asyncio.create_task(self._receive(session))
                 sender_task = asyncio.create_task(self._send_audio(session))
                 stop_task = asyncio.create_task(asyncio.to_thread(stop_event.wait))
@@ -970,7 +979,8 @@ class OpenAIRealtimeProvider(_ProviderBase):
                 await asyncio.wait_for(started.wait(), timeout=30)
                 self.on_event("connected", provider="openai", model=self.model)
                 self._active_connection = connection
-                self._start_audio()
+                if not self._start_audio(stop_event):
+                    return
                 sender_task = asyncio.create_task(self._send_audio(connection))
                 stop_task = asyncio.create_task(asyncio.to_thread(stop_event.wait))
                 done, pending = await asyncio.wait(
@@ -1230,8 +1240,12 @@ class LiveVoiceManager:
         self._stop_event.set()
         with self._selection_lock:
             session_stop = self._session_stop
+            provider = self._provider
         if session_stop is not None:
             session_stop.set()
+        bridge = getattr(provider, "bridge", None)
+        if bridge is not None:
+            bridge.close()
 
     def restart_session(self):
         with self._selection_lock:

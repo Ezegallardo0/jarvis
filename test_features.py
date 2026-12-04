@@ -577,7 +577,7 @@ class CicloDeConexionTests(unittest.TestCase):
         self.assertEqual(
             lanzador._hablar.call_args_list,
             [
-                mock.call("Hola. ¿Cómo te gustaría que te llame?"),
+                mock.call("Hola. Antes de comenzar, ¿cómo te gustaría que te llame?"),
                 mock.call("Mucho gusto, Eze. Estoy listo para ayudarte."),
             ],
         )
@@ -594,9 +594,10 @@ class CicloDeConexionTests(unittest.TestCase):
         with mock.patch.object(config, "NOMBRE_USUARIO", "Eze"):
             lanzador._saludar_al_iniciar(oido)
 
-        lanzador._hablar.assert_called_once_with(
-            "Hola, Eze. Estoy listo para ayudarte."
-        )
+        lanzador._hablar.assert_called_once()
+        saludo = lanzador._hablar.call_args.args[0]
+        self.assertIn("Eze", saludo)
+        self.assertRegex(saludo, r"^(Buenos días|Buenas tardes|Buenas noches), Eze\.")
         oido.grabar_frase.assert_not_called()
 
     def test_iniciar_no_requiere_clave_de_ia_para_activar_el_core(self):
@@ -1059,6 +1060,24 @@ class PermisosYVozTests(unittest.TestCase):
                 sherpa_stt.SherpaSTTError, "download_sherpa_model.py"
             ):
                 sherpa_stt.SherpaStreamingRecognizer(carpeta)
+
+    def test_sherpa_indica_el_interprete_activo_si_falta_el_modulo(self):
+        import sherpa_stt
+
+        with tempfile.TemporaryDirectory() as carpeta:
+            for nombre in sherpa_stt.MODEL_FILES:
+                (Path(carpeta) / nombre).touch()
+            with (
+                mock.patch.dict("sys.modules", {"sherpa_onnx": None}),
+                mock.patch.object(sherpa_stt, "_RECOGNIZER", None),
+                mock.patch.object(sherpa_stt, "_RECOGNIZER_KEY", None),
+            ):
+                with self.assertRaisesRegex(
+                    sherpa_stt.SherpaSTTError, "intérprete activo"
+                ) as error:
+                    sherpa_stt.SherpaStreamingRecognizer(carpeta)
+
+        self.assertIn(sherpa_stt.sys.executable, str(error.exception))
 
     def test_sherpa_no_carga_un_segundo_modelo_en_el_mismo_proceso(self):
         import sherpa_stt
