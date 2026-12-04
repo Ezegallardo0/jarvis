@@ -1,220 +1,186 @@
 # J.A.R.V.I.S.
-### Just A Rather Very Intelligent System
 
 <p align="center">
-  **Your personal AI. Your own system. Your control.**
+  <img src="assets/jarvis-logo.png" alt="JARVIS Logo" width="190">
+</p>
+
+<h3 align="center">Just A Rather Very Intelligent System</h3>
+
+<p align="center">
+  A personal AI assistant designed to understand, assist, and evolve with you.
 </p>
 
 <p align="center">
-  Asistente personal inteligente para Windows, diseñado para conversar, aprender del contexto, gestionar información y ejecutar tareas mediante una arquitectura modular de inteligencia artificial.
+  <img src="https://img.shields.io/badge/Python-3.10+-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
+  <img src="https://img.shields.io/badge/Platform-Windows-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows">
+  <img src="https://img.shields.io/badge/AI-Local%20%26%20Cloud-8A2BE2?style=for-the-badge" alt="AI">
+  <img src="https://img.shields.io/badge/Status-In%20Development-orange?style=for-the-badge" alt="Status">
+</p>
+
+<p align="center">
+  <a href="#-overview">Overview</a> •
+  <a href="#-features">Features</a> •
+  <a href="#-architecture">Architecture</a> •
+  <a href="#-installation">Installation</a> •
+  <a href="#-roadmap">Roadmap</a>
 </p>
 
 ---
 
 ## ◈ Overview
 
-J.A.R.V.I.S. es un asistente personal de inteligencia artificial desarrollado en Python, con una interfaz de escritorio moderna y una arquitectura preparada para evolucionar.
+**J.A.R.V.I.S.** is a personal desktop AI assistant built to bring natural interaction, intelligent automation, and personalized assistance into a single application.
 
-Su objetivo es ofrecer una experiencia de interacción natural, combinando reconocimiento de voz, inteligencia artificial, memoria persistente, automatizaciones y herramientas del sistema.
+Designed around a modern interface and a modular architecture, JARVIS combines local AI technologies with optional cloud providers to create an assistant that can communicate, manage information, interact with applications, and assist with everyday tasks.
 
-No se trata únicamente de un chatbot: JARVIS está diseñado para convertirse en un entorno de asistencia personal capaz de comprender solicitudes, conservar contexto y colaborar en distintas tareas.
+The goal is simple:
 
-**Principios del proyecto:**
-
-- Inteligencia artificial local como alternativa independiente de servicios externos.
-- Interacción natural mediante voz y texto.
-- Memoria persistente y conversaciones recuperables.
-- Automatización controlada mediante herramientas.
-- Arquitectura modular y extensible.
-- Privacidad, seguridad y control del usuario.
-- Independencia respecto de proveedores específicos.
-
----
-
-## ◈ Core capabilities
-
-| Sistema | Descripción |
-|---|---|
-| Voice Assistant | Interacción por voz y conversación continua |
-| AI Engine | Gestión de modelos y proveedores de IA |
-| Persistent Memory | Memoria organizada y persistente |
-| Conversation System | Historial y recuperación de conversaciones |
-| Agent System | Agentes especializados |
-| Skills & Tools | Funcionalidades y herramientas extensibles |
-| Automation Engine | Recordatorios y tareas automatizadas |
-| Vision System | Análisis visual local bajo demanda |
-| Desktop Control | Interacción controlada con Windows |
-| HUD Interface | Interfaz gráfica centralizada |
-
-### Voice Intelligence
-
-JARVIS incorpora un sistema de voz modular:
-
-- **Speech-to-Text:** Sherpa-ONNX para reconocimiento de voz local.
-- **Wake Word:** detección de la palabra de activación mediante Sherpa-ONNX KeywordSpotter.
-- **Voice Activity Detection:** detección de pausas y finalización de intervenciones.
-- **Text-to-Speech:** Piper para generación de voz local.
-- **Acoustic Echo Cancellation:** cancelación de eco mediante SpeexDSP.
-- **Barge-in:** posibilidad de interrumpir las respuestas habladas.
-
-El sistema también contempla un modo LIVE experimental mediante proveedores compatibles con audio bidireccional.
-
-### Artificial Intelligence Engine
-
-El motor de inteligencia permite trabajar con diferentes proveedores sin depender permanentemente de uno solo.
-
-**Arquitectura prevista:**
-
-1. Proveedor principal.
-2. Proveedor secundario.
-3. Proveedores alternativos.
-4. Motor local mediante Ollama.
-
-La selección de proveedores debe considerar calidad, velocidad, disponibilidad, privacidad y condiciones de uso.
-
-Los servicios cloud son opcionales. La configuración debe permitir identificar claramente cuáles son gratuitos y cuáles pueden generar cargos.
-
-### Memory & Context
-
-La memoria está diseñada para conservar información útil entre sesiones.
-
-Se organiza en diferentes áreas:
-
-- Perfil.
-- Preferencias.
-- Proyectos.
-- Tareas.
-- Contexto.
-- Conversaciones recientes.
-
-El historial conversacional y la memoria permanente son sistemas separados.
-
-### Agents, Skills & Tools
-
-JARVIS utiliza una arquitectura extensible:
-
-- **Agents:** especialistas que coordinan tareas.
-- **Skills:** módulos independientes que amplían funcionalidades.
-- **Tools:** herramientas concretas que permiten interactuar con el sistema.
-
-Las acciones sensibles requieren autorización explícita.
-
-### Desktop Intelligence
-
-Con los permisos correspondientes, JARVIS puede:
-
-- Abrir aplicaciones.
-- Gestionar ventanas.
-- Buscar archivos.
-- Crear y editar documentos.
-- Consultar información del sistema.
-- Controlar determinadas funciones de Windows.
-- Analizar capturas de pantalla bajo demanda.
-
-Las acciones se encuentran sujetas a permisos, validaciones y confirmaciones.
-
----
+> Build an assistant that doesn't just respond to commands — it understands context, remembers relevant information, and becomes more useful over time.
 
 ## ◈ Interface
 
-El HUD es el centro de operaciones de JARVIS.
+<p align="center">
+  <img src="assets/screenshots/dashboard.png" alt="JARVIS Dashboard" width="90%">
+</p>
 
-Su diseño busca transmitir una experiencia tecnológica, clara y funcional, sin sacrificar la usabilidad.
+<p align="center">
+  <i>Main dashboard — replace this image with an actual application screenshot.</i>
+</p>
 
-**Secciones principales:**
+## ◈ Features
 
-| Sección | Función |
-|---|---|
-| Home | Panel principal y estado del sistema |
-| Assistant | Interacción por voz |
-| Chat | Conversaciones |
-| Recent Chats | Historial |
-| Memory | Gestión de recuerdos |
-| Projects | Organización de proyectos |
-| Agents | Administración de agentes |
-| Automations | Tareas programadas |
-| Integrations | Servicios externos |
-| AI Models | Modelos y proveedores |
-| Logs | Diagnóstico y actividad |
-| Settings | Configuración general |
+<table>
+  <tr>
+    <td width="50%">
+      <h3>◉ Voice Interaction</h3>
+      Natural voice conversations with speech recognition, text-to-speech, wake word support, and interruption handling.
+    </td>
+    <td width="50%">
+      <h3>◈ AI Intelligence</h3>
+      Connect local models through Ollama or use supported cloud AI providers.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <h3>▤ Persistent Memory</h3>
+      Store relevant information, preferences, projects, and context across conversations.
+    </td>
+    <td>
+      <h3>⌘ Intelligent Automation</h3>
+      Interact with applications, files, system functions, and supported workflows.
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <h3>▧ Agents & Skills</h3>
+      Modular capabilities designed to expand what JARVIS can do.
+    </td>
+    <td>
+      <h3>◷ Automations</h3>
+      Create reminders and scheduled tasks for recurring activities.
+    </td>
+  </tr>
+</table>
 
----
+### More capabilities
 
-## ◈ Technology stack
-
-| Tecnología | Responsabilidad |
-|---|---|
-| Python | Backend y lógica principal |
-| Ollama | Inferencia local |
-| Sherpa-ONNX | Reconocimiento de voz |
-| Piper | Síntesis de voz |
-| SpeexDSP | Cancelación acústica de eco |
-| HTML / CSS / JavaScript | Interfaz HUD |
-| SQLite | Persistencia local |
-| Git / GitHub | Control de versiones |
-
----
+- **Recent conversations:** revisit previous chats and continue where you left off.
+- **Project context:** organize information around ongoing projects.
+- **Model management:** configure and manage available AI models.
+- **File assistance:** extract and work with supported document formats.
+- **Screen understanding:** optional local visual analysis.
+- **Integrations:** connect supported external services and applications.
+- **Activity logs:** inspect relevant events and system activity.
 
 ## ◈ Architecture
 
-JARVIS se desarrolla con una arquitectura modular para separar responsabilidades y facilitar futuras ampliaciones.
+JARVIS follows a modular architecture designed to keep its main components independent and extensible.
 
 ```text
-JARVIS/
-│
-├── launcher.py
-├── main.py
-├── brain.py
-├── config.py
-│
-├── AI ENGINE/
-│   ├── ai_providers.py
-│   ├── ai_provider_config.py
-│   ├── ollama_manager.py
-│   └── ai_provider_ensemble.py
-│
-├── VOICE SYSTEM/
-│   ├── voice.py
-│   ├── voice_state.py
-│   ├── wake_word.py
-│   └── audio_aec.py
-│
-├── MEMORY & CHAT/
-│   ├── chat_system.py
-│   └── file_intelligence.py
-│
-├── INTERFACE/
-│   ├── ui.py
-│   └── hud/
-│       └── index.html
-│
-├── AUTOMATION/
-│   └── tools.py
-│
-├── TESTS/
-│   └── tests/
-│
-├── docs/
-│
-├── requirements.txt
-├── run.bat
-├── run.vbs
-└── README.md
+                    ┌──────────────────────┐
+                    │      J.A.R.V.I.S.    │
+                    │    Desktop Interface │
+                    └──────────┬───────────┘
+                               │
+                    ┌──────────▼───────────┐
+                    │   Assistant Core     │
+                    │ Context & Intent     │
+                    └──────────┬───────────┘
+                               │
+          ┌────────────────────┼────────────────────┐
+          │                    │                    │
+   ┌──────▼──────┐      ┌──────▼──────┐      ┌──────▼──────┐
+   │  AI Engine  │      │ Voice Engine│      │ Memory Core │
+   │ Ollama/API  │      │ STT / TTS   │      │ Persistence │
+   └─────────────┘      └─────────────┘      └─────────────┘
+          │                    │                    │
+          └────────────────────┼────────────────────┘
+                               │
+                    ┌──────────▼───────────┐
+                    │ Tools, Agents &      │
+                    │ Integrations         │
+                    └──────────────────────┘
 ```
 
-*Estructura conceptual: los nombres y directorios deben mantenerse sincronizados con el repositorio real.*
+### Technology stack
 
----
+| Component | Technology |
+|---|---|
+| Core | Python |
+| Local AI | Ollama |
+| Speech recognition | Sherpa-ONNX |
+| Voice synthesis | Piper |
+| Audio processing | SoundDevice / SpeexDSP |
+| Interface | Desktop HUD |
+| Cloud AI | Supported external providers |
+| Persistence | Local application storage |
+
+## ◈ AI Providers
+
+JARVIS supports a combination of local and cloud-based AI services.
+
+| Provider | Availability |
+|---|---|
+| Ollama | Local model execution |
+| Google Gemini | Cloud provider |
+| OpenAI | Cloud provider |
+| Groq | Cloud provider |
+| Cloudflare Workers AI | Cloud provider |
+| Cursor | Supported provider integration |
+
+Provider availability depends on configuration, credentials, and model compatibility.
+
+## ◈ Voice System
+
+Voice interaction is one of the central components of JARVIS.
+
+**Speech recognition**
+- Sherpa-ONNX for local speech recognition.
+- Spanish recognition model.
+- Optional wake word detection.
+
+**Voice synthesis**
+- Piper for local text-to-speech.
+- Optional external voice providers.
+
+**Audio interaction**
+- Voice activity detection.
+- Conversation pause detection.
+- Speech interruption support.
+- Optional acoustic echo cancellation.
+- Configurable listening behavior.
+
+Some audio capabilities depend on the microphone, playback device, and system configuration. Wake word detection and echo cancellation are still subject to real-world testing.
 
 ## ◈ Installation
 
 ### Requirements
 
-- Windows 10/11.
-- Python 3.10 o superior.
-- Micrófono y dispositivo de salida de audio.
-- Conexión a Internet para descargas y servicios externos.
-- Ollama para utilizar inteligencia artificial local.
+- Windows 10/11 (64-bit).
+- Python 3.10 or newer.
+- [Git](https://git-scm.com/).
+- [Ollama](https://ollama.com/).
+- A compatible local model or configured cloud provider.
 
 ### 1. Clone the repository
 
@@ -223,147 +189,138 @@ git clone https://github.com/Ezegallardo0/jarvis.git
 cd jarvis
 ```
 
-### 2. Create virtual environment
+### 2. Create a virtual environment
 
 ```bash
 python -m venv venv
 ```
 
-### 3. Activate environment
+Activate it:
 
-```bash
-venv\Scripts\activate
+```powershell
+.\venv\Scripts\activate
 ```
 
-### 4. Install dependencies
+### 3. Install dependencies
 
 ```bash
+python -m pip install --upgrade pip
 pip install -r requirements.txt
 ```
 
-### 5. Configure local AI
+### 4. Configure the local AI model
 
-Instalá Ollama desde:
-
-https://ollama.com
-
-Descargá el modelo:
+Install Ollama and download a compatible model:
 
 ```bash
 ollama pull qwen2.5:3b
 ```
 
-### 6. Download speech recognition model
+Make sure Ollama is running before launching JARVIS.
+
+### 5. Download the speech recognition model
 
 ```bash
 python download_sherpa_model.py
 ```
 
-### 7. Launch JARVIS
+### 6. Launch JARVIS
+
+Use the project's launcher:
 
 ```bash
-run.vbs
+python launcher.py
 ```
 
-También podés iniciar desde la terminal:
+> Additional components, such as the optional wake word model, may require separate downloads. Follow the instructions displayed by the application.
 
-```bash
-python main.py
+## ◈ Project Structure
+
+```text
+JARVIS/
+│
+├── assets/                 # Images and interface resources
+├── hud/                    # Desktop interface
+├── tests/                  # Automated tests
+│
+├── launcher.py             # Application entry point
+├── config.py               # Application configuration
+├── voice.py                # Voice interaction
+├── wake_word.py            # Wake word detection
+├── audio_aec.py            # Audio echo cancellation
+├── download_sherpa_model.py
+├── download_wake_word_model.py
+│
+├── requirements.txt
+└── README.md
 ```
 
----
+*The structure above represents the main application components; additional modules may exist in the repository.*
 
 ## ◈ Privacy & Security
 
-La privacidad es uno de los principios centrales del proyecto.
+JARVIS is designed with local-first operation in mind.
 
-- Reconocimiento de voz tradicional procesado localmente.
-- Síntesis de voz local mediante Piper.
-- Memoria almacenada localmente.
-- Credenciales protegidas mediante el Administrador de credenciales de Windows.
-- Interfaz local protegida mediante token de sesión.
-- Permisos explícitos para acciones sensibles.
-- Análisis visual local mediante Ollama.
-- Control de las integraciones externas.
+- Local speech recognition through Sherpa-ONNX.
+- Local voice synthesis through Piper.
+- Local model execution through Ollama.
+- Configurable application permissions.
+- Confirmation for sensitive operations.
+- Restricted access to configured directories.
+- Local application interface bound to loopback.
 
-**Importante:** cuando se utiliza un proveedor cloud, los mensajes y el contexto enviado se procesan en sus servidores y están sujetos a sus respectivas políticas. El uso de servicios externos debe ser transparente y configurable.
+**Important:** Using a cloud AI provider means that relevant prompts or extracted content may be sent to that provider. Optional integrations and external services have their own data-handling requirements.
 
----
+## ◈ Development Status
 
-## ◈ Hardware
+JARVIS is an actively developed project. Features may have different levels of maturity.
 
-### Development environment
+| Module | Status |
+|---|---|
+| Desktop interface | Implemented |
+| Local AI with Ollama | Implemented |
+| Cloud AI providers | Supported |
+| Local speech recognition | Implemented |
+| Local voice synthesis | Implemented |
+| Persistent conversations | Implemented |
+| Memory system | Implemented |
+| Agents and automations | In development |
+| Wake word | Experimental |
+| Acoustic echo cancellation | Hardware-dependent |
+| External integrations | Partial |
+| Remote client architecture | Planned |
 
-Configuración utilizada durante el desarrollo:
+## ◈ Roadmap
 
-- AMD Ryzen 5 5600X.
-- 32 GB DDR4 RAM.
-- AMD Radeon RX 580 8 GB.
-- Windows 11.
+- [ ] Improve natural voice conversations.
+- [ ] Refine wake word detection and activation.
+- [ ] Improve interruption handling and audio reliability.
+- [ ] Expand long-term memory and contextual understanding.
+- [ ] Expand the skills and agents ecosystem.
+- [ ] Improve automation reliability.
+- [ ] Expand external service integrations.
+- [ ] Develop a distributed architecture for multiple devices.
+- [ ] Improve performance and resource management.
 
-La aceleración GPU depende de la compatibilidad del backend y del modelo seleccionado. No se garantiza aceleración mediante la RX 580.
+## ◈ Contributing
 
-### Future architecture
+JARVIS is an evolving personal AI project. Suggestions, bug reports, and contributions are welcome.
 
-El proyecto contempla una futura arquitectura cliente-servidor:
+If you find an issue or have an idea, open a GitHub issue with the relevant details.
 
-- Un equipo dedicado al procesamiento central.
-- Otros dispositivos conectados mediante red local.
-- Posibles clientes para Windows y dispositivos móviles.
+## ◈ Author
 
-Esta arquitectura es una dirección de desarrollo, no una funcionalidad remota actualmente garantizada.
-
----
-
-## ◈ Development roadmap
-
-<text>Los siguientes objetivos representan la evolución prevista del proyecto, no una declaración de funcionalidades ya terminadas.</text>
-
-- [x] Backend conversacional.
-- [x] Interfaz HUD.
-- [x] Reconocimiento de voz local.
-- [x] Síntesis de voz local.
-- [x] Integración con Ollama.
-- [x] Historial de conversaciones.
-- [x] Memoria persistente.
-- [x] Sistema de agentes.
-- [x] Sistema de herramientas.
-- [x] Gestión de modelos locales.
-- [x] Activación por palabra clave implementada.
-- [ ] Validación completa de conversación continua.
-- [ ] Optimización de calidad y latencia de voz.
-- [ ] Validación acústica de cancelación de eco.
-- [ ] Selección automática de proveedores gratuitos.
-- [ ] Integraciones OAuth completas.
-- [ ] Servidor central para múltiples dispositivos.
-- [ ] Cliente móvil.
-
----
-
-## ◈ Project status
-
-**Active Development**
-
-JARVIS continúa en desarrollo. Algunas funcionalidades están implementadas y otras permanecen en fase experimental o requieren validación en hardware real.
-
-La estabilidad, privacidad y coherencia de la experiencia tienen prioridad sobre la incorporación acelerada de nuevas funcionalidades.
-
----
-
-## ◈ Philosophy
-
-> A system should not simply respond. It should understand, remember, adapt and assist.
-
-JARVIS nace con una idea: construir un asistente personal que evolucione junto con su usuario.
-
-Un sistema modular, inteligente y adaptable, donde la tecnología trabaje en segundo plano para hacer más simples las tareas cotidianas.
-
-**Not just an assistant. Your own intelligent system.**
+<p align="center">
+  <b>Ezequiel Gallardo</b><br>
+  Software Development Student · AI & Automation Enthusiast
+  <br><br>
+  <a href="https://github.com/Ezegallardo0">GitHub</a> •
+  <a href="https://github.com/Ezegallardo0/jarvis">Repository</a>
+</p>
 
 ---
 
 <p align="center">
-  **J.A.R.V.I.S.**
-  <br/>
-  <sub>Personal AI System · Windows · Active Development</sub>
+  <b>J.A.R.V.I.S.</b><br>
+  <i>Intelligence. Context. Control.</i>
 </p>

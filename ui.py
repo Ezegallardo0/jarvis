@@ -259,6 +259,7 @@ class Servidor:
         ejecutar_agente=None,
         seleccionar_modelo_ollama=None,
         leer_estado_voz=None,
+        actualizar_modelos_gratis=None,
     ):
         self.bus = bus
         self.entradas = entradas
@@ -286,6 +287,7 @@ class Servidor:
         self.ejecutar_agente = ejecutar_agente
         self.seleccionar_modelo_ollama = seleccionar_modelo_ollama
         self.leer_estado_voz = leer_estado_voz
+        self.actualizar_modelos_gratis = actualizar_modelos_gratis
         self.puerto = config.HUD_PUERTO
         self.token = secrets.token_urlsafe(16)
         self.httpd = None
@@ -1283,6 +1285,22 @@ class Servidor:
                         }
                         return self._enviar(
                             500,
+                            "application/json; charset=utf-8",
+                            json.dumps(resultado, ensure_ascii=False).encode("utf-8"),
+                        )
+                elif ruta == "/refresh-free-models" and srv.actualizar_modelos_gratis:
+                    try:
+                        resultado = {
+                            "ok": True,
+                            **srv.actualizar_modelos_gratis(),
+                        }
+                    except Exception:
+                        resultado = {
+                            "ok": False,
+                            "error": "No se pudo actualizar el catálogo gratuito.",
+                        }
+                        return self._enviar(
+                            502,
                             "application/json; charset=utf-8",
                             json.dumps(resultado, ensure_ascii=False).encode("utf-8"),
                         )

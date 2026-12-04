@@ -2123,53 +2123,79 @@ body[data-view="chats"] #chats-modal .chats-panel{
       <section class="cfg-page" id="page-ia" role="tabpanel" aria-labelledby="tab-ia">
         <h3>Inteligencia artificial</h3>
         <section class="cfg-section-block">
-        <h4>Trabajo en Conjunto (Ensemble Multi-IA)</h4>
-        <p class="hint">Con dos o más API keys, Jarvis puede combinar proveedores para mejorar las respuestas.</p>
+        <h4>Fallback secuencial</h4>
+        <p class="hint">Se realiza una sola solicitud a la vez. El modo ensemble queda desactivado para evitar respuestas duplicadas y consumo paralelo de cuotas.</p>
         <div class="cfg-two-col" style="margin-top:8px">
           <div>
-            <label for="cfg-modo-ensemble">Modo Ensemble</label>
-            <select id="cfg-modo-ensemble">
-              <option value="auto">Automático (activa al tener 2 o más claves)</option>
-              <option value="on">Siempre activo</option>
-              <option value="off">Desactivado (solo proveedor principal)</option>
+            <label for="cfg-modo-ensemble">Modo</label>
+            <select id="cfg-modo-ensemble" disabled>
+              <option value="off">Desactivado · fallback secuencial</option>
             </select>
           </div>
           <div>
-            <label for="cfg-estrategia-ensemble">Estrategia de Cooperación</label>
-            <select id="cfg-estrategia-ensemble">
-              <option value="mejor">Mejor respuesta · síntesis en paralelo</option>
-              <option value="rapido">Más rápido · el primero que responda gana (recomendado)</option>
-              <option value="verificar">Verificación cruzada · principal responde, otros corrigen</option>
-              <option value="votar">Votación por consenso (requiere 3+ IAs)</option>
+            <label for="cfg-estrategia-ensemble">Estrategia</label>
+            <select id="cfg-estrategia-ensemble" disabled>
+              <option value="rapido">Fallback en orden de prioridad</option>
             </select>
           </div>
         </div>
-        <p class="hint" id="cfg-ensemble-status" style="margin-top:8px;color:var(--cy-bright)">IAs activas: comprobando...</p>
+        <p class="hint" id="cfg-ensemble-status" style="margin-top:8px;color:var(--cy-bright)">La lista de proveedores se usa en orden, no en paralelo.</p>
         </section>
 
         <section class="cfg-section-block">
         <h4>Proveedor principal</h4>
         <label for="cfg-proveedor">Proveedor Principal</label>
         <select id="cfg-proveedor">
-          <option value="gemini">Gemini (Google)</option>
-          <option value="openai">OpenAI (ChatGPT)</option>
-          <option value="groq">Groq</option>
-          <option value="cloudflare">Cloudflare Workers AI</option>
-          <option value="cursor">Cursor</option>
           <option value="ollama">Ollama · Local</option>
+          <option value="gemini">Gemini · nivel gratuito</option>
+          <option value="groq">Groq · nivel gratuito</option>
+          <option value="openrouter">OpenRouter · solo modelos gratuitos</option>
         </select>
         <p class="hint" id="cfg-ai-active"></p>
 
-        <label for="cfg-ai-fallback">Proveedor Alternativo Automático</label>
+        <label for="cfg-ai-fallback">Prioridad 2</label>
         <select id="cfg-ai-fallback">
-          <option value="">Desactivado</option>
-          <option value="gemini">Gemini</option>
-          <option value="openai">OpenAI</option>
-          <option value="groq">Groq</option>
-          <option value="cloudflare">Cloudflare Workers AI</option>
-          <option value="cursor">Cursor</option>
+          <option value="ollama">Ollama · Local</option>
+          <option value="gemini">Gemini · nivel gratuito</option>
+          <option value="groq">Groq · nivel gratuito</option>
+          <option value="openrouter">OpenRouter · solo modelos gratuitos</option>
         </select>
-        <p class="hint" id="cfg-ai-fallback-status">Se prueba si el principal falla.</p>
+        <label for="cfg-ai-priority-3">Prioridad 3</label>
+        <select id="cfg-ai-priority-3">
+          <option value="ollama">Ollama · Local</option>
+          <option value="gemini">Gemini · nivel gratuito</option>
+          <option value="groq">Groq · nivel gratuito</option>
+          <option value="openrouter">OpenRouter · solo modelos gratuitos</option>
+        </select>
+        <label for="cfg-ai-priority-4">Prioridad 4</label>
+        <select id="cfg-ai-priority-4">
+          <option value="ollama">Ollama · Local</option>
+          <option value="gemini">Gemini · nivel gratuito</option>
+          <option value="groq">Groq · nivel gratuito</option>
+          <option value="openrouter">OpenRouter · solo modelos gratuitos</option>
+        </select>
+        <p class="hint" id="cfg-ai-fallback-status">
+          Jarvis intenta el siguiente proveedor elegible sin anunciar el cambio.
+        </p>
+        <label class="check-row">
+          <input id="cfg-confirm-gemini-free" type="checkbox">
+          Confirmo que Gemini está en el nivel gratuito y acepto sus condiciones de privacidad.
+        </label>
+        <label class="check-row">
+          <input id="cfg-confirm-groq-free" type="checkbox">
+          Confirmo que Groq está en el nivel gratuito de mi cuenta.
+        </label>
+        <label for="cfg-timeout-ai">Timeout por proveedor (segundos)</label>
+        <input id="cfg-timeout-ai" type="number" min="5" max="120" step="1">
+        <p class="hint">
+          Las cuotas de Gemini y Groq dependen de la cuenta. OpenRouter se limita a modelos
+          gratuitos; Ollama se ejecuta localmente. Revisa las condiciones actuales del proveedor.
+        </p>
+        <div id="cfg-provider-health" class="provider-health-grid" aria-live="polite"></div>
+        <div class="settings-actions">
+          <button id="cfg-refresh-free-models" type="button">Actualizar modelos gratuitos</button>
+        </div>
+        <p class="hint" id="cfg-refresh-free-models-status" role="status"></p>
 
         <div class="settings-actions">
           <button id="cfg-test-ai" type="button">Probar conexión</button>
@@ -2191,6 +2217,10 @@ body[data-view="chats"] #chats-modal .chats-panel{
         <label for="cfg-modelo-groq-api">Modelo de Groq</label>
         <input id="cfg-modelo-groq-api" list="cfg-modelos-groq" autocomplete="off">
         <datalist id="cfg-modelos-groq"></datalist>
+
+        <label for="cfg-modelo-openrouter">Modelo de OpenRouter gratuito</label>
+        <input id="cfg-modelo-openrouter" list="cfg-modelos-openrouter" autocomplete="off">
+        <datalist id="cfg-modelos-openrouter"></datalist>
 
         <label for="cfg-modelo-cloudflare">Modelo de Cloudflare Workers AI</label>
         <input id="cfg-modelo-cloudflare" list="cfg-modelos-cloudflare" autocomplete="off">

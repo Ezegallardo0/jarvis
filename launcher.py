@@ -4432,18 +4432,43 @@ class Lanzador:
         }
 
     def _guardar_configuracion_hud(self, datos):
-        proveedores = {"ollama", *ai_providers.PROVEEDORES}
+        from ai_provider_config import PROVEEDORES_IA_PRIORIZABLES
+
         voces = {"piper", "windows", "elevenlabs", "cartesia"}
         proveedor = str(datos.get("proveedor", "")).lower()
         proveedor_tts = str(datos.get("proveedor_tts", "")).lower()
-        proveedor_alternativo = str(
-            datos.get("proveedor_ia_alternativo", config.PROVEEDOR_IA_ALTERNATIVO)
-        ).lower()
+        prioridad_proveedores = datos.get(
+            "proveedores_ia_prioridad", config.PROVEEDORES_IA_PRIORIDAD
+        )
         if (
-            proveedor not in proveedores
+            not isinstance(prioridad_proveedores, list)
+            or len(prioridad_proveedores) != len(PROVEEDORES_IA_PRIORIZABLES)
+            or any(not isinstance(item, str) for item in prioridad_proveedores)
+            or set(prioridad_proveedores) != set(PROVEEDORES_IA_PRIORIZABLES)
+        ):
+            raise ValueError("Ordená una vez cada proveedor local o gratuito.")
+        prioridad_proveedores = [proveedor] + [
+            item for item in prioridad_proveedores if item != proveedor
+        ]
+        confirmados_gratis = datos.get(
+            "proveedores_ia_gratis_confirmados",
+            config.PROVEEDORES_IA_GRATIS_CONFIRMADOS,
+        )
+        if (
+            not isinstance(confirmados_gratis, list)
+            or any(not isinstance(item, str) for item in confirmados_gratis)
+            or any(item not in {"gemini", "groq"} for item in confirmados_gratis)
+        ):
+            raise ValueError("La confirmación de niveles gratuitos no es válida.")
+        confirmados_gratis = list(dict.fromkeys(confirmados_gratis))
+        proveedor_alternativo = (
+            prioridad_proveedores[1]
+            if prioridad_proveedores[1] != "ollama"
+            else ""
+        )
+        if (
+            proveedor not in PROVEEDORES_IA_PRIORIZABLES
             or proveedor_tts not in voces
-            or proveedor_alternativo not in {"", *ai_providers.PROVEEDORES}
-            or proveedor_alternativo == proveedor
         ):
             raise ValueError("Elegí un proveedor de IA y una voz disponibles.")
 
@@ -4501,6 +4526,9 @@ class Lanzador:
         modelo_openai = str(datos.get("modelo_openai", "")).strip()[:200]
         modelo_cursor = str(datos.get("modelo_cursor", config.MODELO_CURSOR)).strip()[:200]
         modelo_groq_api = str(datos.get("modelo_groq_api", config.MODELO_GROQ_API)).strip()[:200]
+        modelo_openrouter = str(
+            datos.get("modelo_openrouter", config.MODELO_OPENROUTER)
+        ).strip()[:200]
         modelo_cloudflare = str(
             datos.get("modelo_cloudflare", config.MODELO_CLOUDFLARE)
         ).strip()[:200]
@@ -4517,19 +4545,26 @@ class Lanzador:
             modelo_gemini,
             modelo_openai,
             modelo_groq_api,
+            modelo_openrouter,
             modelo_cloudflare,
             ollama_host,
             sherpa_model_dir,
             idioma,
         )):
             raise ValueError("Completá los modelos de IA, Ollama y la ruta del modelo sherpa-onnx.")
+        if (
+            modelo_openrouter != "openrouter/free"
+            and not modelo_openrouter.endswith(":free")
+        ):
+            raise ValueError("OpenRouter solo admite el selector gratuito o modelos :free.")
+        timeout_ia_seg = self._validar_preferencia_entera(
+            datos, "timeout_ia_seg", config.TIMEOUT_IA_SEG, 5, 120
+        )
         if not ollama_host.startswith(("http://", "https://")):
             raise ValueError("La dirección de Ollama debe comenzar con http:// o https://.")
         if proveedor == "cloudflare" and not cloudflare_account_id:
             raise ValueError("Configurá el Account ID de Cloudflare en Conexiones.")
-        modo_ensemble = str(datos.get("modo_ensemble", config.MODO_ENSEMBLE)).lower()
-        if modo_ensemble not in {"auto", "on", "off"}:
-            modo_ensemble = "auto"
+        modo_ensemble = "off"
         estrategia_ensemble = str(datos.get("estrategia_ensemble", config.ESTRATEGIA_ENSEMBLE)).lower()
         if estrategia_ensemble not in {"mejor", "rapido", "verificar", "votar"}:
             estrategia_ensemble = "mejor"
@@ -4664,6 +4699,10 @@ class Lanzador:
         config.MICROFONO = microfono_guardado
         config.AUDIO_SALIDA = salida
         config.PROVEEDOR_IA = proveedor
+        config.PROVEEDORES_IA_PRIORIDAD = prioridad_proveedores
+        config.PROVEEDORES_IA_GRATIS_CONFIRMADOS = confirmados_gratis
+        config.MODELO_OPENROUTER = modelo_openrouter
+        config.TIMEOUT_IA_SEG = timeout_ia_seg
         config.PROVEEDOR_TTS = proveedor_tts
         config.ELEVENLABS_VOICE_ID = voice_id
         config.SPOTIFY_CLIENT_ID = spotify_client_id
@@ -4695,7 +4734,7 @@ class Lanzador:
         ]
         config.VOLUMEN_EFECTOS = volumen_efectos
         config.TEMA_HUD = tema_hud
-        config.MODO_ENSEMBLE = modo_ensemble
+        config.MODO_ENSEMBLE = "off"
         config.ESTRATEGIA_ENSEMBLE = estrategia_ensemble
         config.INICIO_AUTOMATICO = inicio_automatico
         config.GITHUB_TOKEN = self._clave_guardada_o_entorno("github")
@@ -4720,9 +4759,13 @@ class Lanzador:
                     "modelo_openai": modelo_openai,
                     "modelo_cursor": modelo_cursor,
                     "modelo_groq_api": modelo_groq_api,
+                    "modelo_openrouter": modelo_openrouter,
                     "modelo_cloudflare": modelo_cloudflare,
                     "cloudflare_account_id": cloudflare_account_id,
                     "proveedor_ia_alternativo": proveedor_alternativo,
+                    "proveedores_ia_prioridad": prioridad_proveedores,
+                    "proveedores_ia_gratis_confirmados": confirmados_gratis,
+                    "timeout_ia_seg": timeout_ia_seg,
                     "ollama_host": ollama_host,
                     "sherpa_model_dir": str(config.SHERPA_MODEL_DIR),
                     "idioma": idioma,
@@ -4736,7 +4779,7 @@ class Lanzador:
                     "activacion_wake_word": activacion_wake_word,
                     "volumen_efectos": volumen_efectos,
                     "tema_hud": tema_hud,
-                    "modo_ensemble": modo_ensemble,
+                    "modo_ensemble": "off",
                     "estrategia_ensemble": estrategia_ensemble,
                     "inicio_automatico": inicio_automatico,
                 },
@@ -5065,6 +5108,7 @@ class Lanzador:
                 ejecutar_agente=self._ejecutar_agente_hud,
                 seleccionar_modelo_ollama=self._seleccionar_modelo_ollama_hud,
                 leer_estado_voz=self._estado_voz_actual,
+                actualizar_modelos_gratis=self._actualizar_catalogo_gratis_hud,
             )
             try:
                 servidor.iniciar()
