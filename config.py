@@ -18,36 +18,35 @@ ACTIVACION_WAKE_WORD = False
 OLLAMA_HOST = "http://localhost:11434"
 # Con poca RAM/sin GPU probá "qwen2.5:3b". Con buena GPU, "qwen2.5:14b".
 MODELO = "qwen2.5:3b"
-PROVEEDOR_IA = os.environ.get("JARVIS_AI_PROVIDER", "ollama").lower()
-MODELO_GEMINI = "gemini-1.5-flash"
+PROVEEDOR_IA = os.environ.get("JARVIS_AI_PROVIDER", "gemini").lower()
+MODELO_GEMINI = "gemini-3.8-flash"
 MODELO_OPENAI = "gpt-4o-mini"
 LIVE_VOICE_PROVIDER = os.environ.get("JARVIS_LIVE_PROVIDER", "gemini").lower()
 LIVE_GEMINI_VOICE = os.environ.get("JARVIS_LIVE_GEMINI_VOICE", "Kore")
 LIVE_OPENAI_VOICE = os.environ.get("JARVIS_LIVE_OPENAI_VOICE", "marin")
 MODELO_CURSOR = "grok-3-mini"
-MODELO_GROQ_API = "llama-3.1-8b-instant"
+MODELO_GROQ_API = "qwen/qwen3.8-27b"
+MODELO_OPENROUTER = "openrouter/free"
 MODELO_CLOUDFLARE = "@cf/zai-org/glm-4.7-flash"
 CLOUDFLARE_ACCOUNT_ID = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
 PROVEEDOR_IA_ALTERNATIVO = ""
+PROVEEDORES_IA_PRIORIDAD = ["gemini", "groq", "openrouter", "ollama"]
+PROVEEDORES_IA_GRATIS_CONFIRMADOS = []
+TIMEOUT_IA_SEG = 30
 
 # --- Ensemble multi-IA ---
-# Cuando hay 2+ API keys configuradas, Jarvis puede usarlas en conjunto.
-# MODO_ENSEMBLE: "auto" (detecta automáticamente), "off" (desactivado), "on" (siempre activo)
-MODO_ENSEMBLE = os.environ.get("JARVIS_ENSEMBLE", "auto").lower()
+# El fallback gratuito es secuencial; el ensemble duplica solicitudes y cuotas.
+MODO_ENSEMBLE = "off"
 # ESTRATEGIA_ENSEMBLE: "mejor" (elige la mejor respuesta), "rapido" (usa el primero en responder),
 # "verificar" (el principal responde, los otros verifican), "votar" (mayoría entre modelos)
 ESTRATEGIA_ENSEMBLE = os.environ.get("JARVIS_ENSEMBLE_ESTRATEGIA", "rapido").lower()
 
 # Modelos sugeridos para el HUD. Podés editarlos: el acceso depende de cada cuenta/API.
 MODELOS_IA = {
-    "gemini": (
-        "gemini-1.5-flash",
-        "gemini-2.0-flash",
-        "gemini-2.0-flash-lite",
-        "gemini-1.5-flash-8b",
-    ),
+    "gemini": ("gemini-3.8-flash",),
     "openai": ("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1"),
-    "groq": ("llama-3.1-8b-instant", "llama-3.3-70b-versatile", "mixtral-8x7b-32768"),
+    "groq": ("qwen/qwen3.8-27b", "openai/gpt-oss-20b"),
+    "openrouter": ("openrouter/free",),
     "cloudflare": (
         "@cf/zai-org/glm-4.7-flash",
         "@cf/openai/gpt-oss-20b",

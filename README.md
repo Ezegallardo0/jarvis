@@ -1,133 +1,369 @@
-# Jarvis
+# J.A.R.V.I.S.
+### Just A Rather Very Intelligent System
 
-Asistente para Windows. El reconocimiento de voz tradicional corre localmente con sherpa-onnx. Ollama y Piper son los motores locales predeterminados; no requieren una API paga. También podés elegir proveedores conversacionales cloud o Cartesia/ElevenLabs para voz.
+<p align="center">
+  **Your personal AI. Your own system. Your control.**
+</p>
 
-## Instalación (una sola vez)
+<p align="center">
+  Asistente personal inteligente para Windows, diseñado para conversar, aprender del contexto, gestionar información y ejecutar tareas mediante una arquitectura modular de inteligencia artificial.
+</p>
 
-1. Instalá **Python 3.10 o superior** desde python.org (tildá "Add Python to PATH").
-2. Para usar la IA local predeterminada, instalá **Ollama** desde https://ollama.com y descargá el modelo:
-   ```
-   ollama pull qwen2.5:3b
-   ```
-   El modelo local predeterminado es `qwen2.5:3b`; si preferís más calidad y tu equipo lo soporta, podés descargar `qwen2.5:7b` y elegirlo en Configuración.
-3. En una terminal, dentro de esta carpeta:
-   ```
-   python -m venv venv
-   venv\Scripts\activate
-   pip install -r requirements.txt
-   ```
-   Jarvis inicia siempre con `venv\Scripts\python.exe` o `pythonw.exe`, aunque `python` en otra terminal apunte a una instalación global. Instalá las dependencias con el entorno `venv` activado; instalar sherpa-onnx en el Python global no lo hace visible dentro del entorno aislado. `run.bat` también comprueba sherpa-onnx y ejecuta la instalación declarada si falta en ese entorno.
-4. Descargá el modelo de voz una sola vez, de forma explícita:
-   ```
-   python download_sherpa_model.py
-   ```
-   El script descarga una revisión fija del [modelo Zipformer español de Kroko](https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06) (~156 MB) en `~/.jarvis/models/sherpa-onnx-streaming-zipformer-es-kroko-2025-08-06` y valida tamaño y hash de cada archivo. No se descarga nada al iniciar Jarvis. El proyecto Kroko documenta sus modelos comunitarios bajo [CC-BY-SA](https://huggingface.co/Banafo/Kroko-ASR); revisá la licencia y atribución vigentes antes de redistribuirlo.
-5. Ollama funciona localmente sin API key y es el proveedor conversacional predeterminado. Para usar proveedores cloud, configurá las claves desde **Ajustes > API Keys**. Se admiten Gemini, OpenAI, Groq, Cloudflare Workers AI y Cursor; el Core local también puede iniciar y ejecutar sus comandos deterministas sin ninguna clave de IA. Cloudflare requiere el Account ID en **Conexiones**.
-6. La voz predeterminada es Claude (español mexicano) de [Piper](https://rhasspy.github.io/piper-samples/). Jarvis descarga el modelo de voz (~63 MB) la primera vez que se reproduce; luego funciona sin internet. El modelo está bajo licencia Apache 2.0.
-7. Opcional, para usar ElevenLabs: obtené una API key desde tu cuenta y copiá el Voice ID de la voz elegida en el campo correspondiente de Jarvis. El ID se guarda en `~/.jarvis/dispositivos_audio.json`; la API key se almacena en el Administrador de credenciales de Windows.
-8. Opcional, para voz local de Windows en español: Configuración > Hora e idioma > Voz > agregar voces (por ejemplo "Spanish (Argentina)").
-9. Para generar el ejecutable de Windows, ejecutá `build_exe.bat`. El archivo se crea en `dist\Jarvis.exe`.
+---
 
-## Uso
+## ◈ Overview
 
-- El HUD incorpora Inicio, Asistente, Chat, Chats recientes, Memoria, Proyectos, **Agentes**, Automatizaciones, Integraciones, Modelos de IA, **Registros** y Configuración. Las vistas mantienen los chats y recuerdos existentes al navegar.
-- En **Modelos de IA** podés consultar el estado de Ollama, descargar modelos desde su catálogo, inspeccionar detalles, seleccionar el modelo conversacional y liberar/eliminar modelos instalados. Ollama carga el modelo seleccionado cuando llega una solicitud, no al abrir Jarvis; para descargar modelos se requiere conexión a Internet y espacio suficiente. Los proveedores cloud indican si sus credenciales están guardadas, pero no se verifica su conexión automáticamente.
-- El panel **Agentes** incluye agentes integrados de conversación, investigación, automatización y monitoreo, además de agentes personalizados persistentes. Las ejecuciones se guardan en `~/.jarvis/agents.db` y utilizan el cerebro, las herramientas y la memoria ya configurados.
+J.A.R.V.I.S. es un asistente personal de inteligencia artificial desarrollado en Python, con una interfaz de escritorio moderna y una arquitectura preparada para evolucionar.
 
-- Doble clic en `run.vbs` para abrir directamente el HUD en modo voz; también podés escribir en el chat y Jarvis responderá hablando, salvo que actives explícitamente **modo silencio**. Cada inicio crea una conversación nueva; los chats anteriores permanecen en **Chats recientes** y la memoria general no se reinicia. En el primer inicio, JARVIS pregunta por voz cómo querés que te llame y guarda el nombre localmente en `~/.jarvis/preferencias_usuario.json`; podés modificarlo desde **Configuración > General**. En los siguientes inicios, saluda usando ese nombre y la voz configurada. Si el micrófono no está disponible durante la configuración inicial, podés escribir el nombre en el diálogo de respaldo. Si activaste la espera de la palabra “Jarvis” al iniciar Windows, se conserva ese modo en segundo plano para detectar la palabra. Si el micrófono se interrumpe, Jarvis informa el error y reintenta conectarlo; si el problema continúa, revisá la entrada en Ajustes. El indicador de IA permanece «Sin verificar» hasta que una solicitud o prueba confirme la conexión; si el proveedor falla, Jarvis muestra el error y mantiene activo el Core local. El panel **Configuración** organiza los ajustes en General, Personalización, Inteligencia Artificial, Conexiones, Control del Sistema, Motor JARVIS y API Keys. Las claves de IA se guardan en el Administrador de credenciales de Windows. Cloudflare requiere un Account ID en Conexiones. Se prueban primero el dispositivo elegido o el predeterminado de Windows; después se prueban APIs de audio alternativas evitando WDM-KS. En Personalización se puede ajustar la sensibilidad de detección y elegir dispositivos de entrada y salida. Si cambiás micrófono, la carpeta del modelo sherpa-onnx o el proveedor/modelo de IA mientras Jarvis está activo, reinicialo para aplicar esos cambios.
-- El botón del micrófono pausa toda la captura local y LIVE, detiene la voz en curso y libera el reconocedor; la escucha solo vuelve al pulsar **Reanudar micrófono**. **Cerrar Jarvis** abre una confirmación propia del HUD y, al confirmar, guarda los mensajes que estaban en cola, apaga el audio y el servidor local de esta sesión. El HUD intenta cerrar su ventana; si el navegador bloquea ese cierre, muestra la opción para cerrarla manualmente.
+Su objetivo es ofrecer una experiencia de interacción natural, combinando reconocimiento de voz, inteligencia artificial, memoria persistente, automatizaciones y herramientas del sistema.
 
-**Arquitectura de voz:** el modo tradicional captura y detecta fin de habla localmente, y transcribe los bloques de audio con sherpa-onnx. **JARVIS LIVE** usa por defecto Gemini Live nativo: captura PCM16 mono a 16 kHz, mantiene una sesión WebSocket, recibe PCM16 a 24 kHz y lo reproduce en bloques de 20 ms. Gemini gestiona audio-a-audio, VAD del proveedor, transcripciones opcionales, interrupciones, contexto comprimido y llamadas a las herramientas registradas. El VAD local limpia la cola de reproducción al detectar que el usuario empieza a hablar; la sesión del proveedor cancela su turno según su soporte. OpenAI GPT-Live es seleccionable como alternativa, con PCM16 a 24 kHz y delegación cliente para ejecutar el Core Engine. En OpenAI, el fin de audio se estima tras 600 ms sin nuevos fragmentos; es una heurística local, no una confirmación del proveedor. Cambiar de proveedor reinicia la sesión nativa, pero conserva el historial textual disponible.
+No se trata únicamente de un chatbot: JARVIS está diseñado para convertirse en un entorno de asistencia personal capaz de comprender solicitudes, conservar contexto y colaborar en distintas tareas.
 
-**Conversación continua tradicional (experimental):** en modo voz, después de la activación Jarvis escucha intervenciones sucesivas sin exigir repetir la palabra clave y no pronuncia una frase de relleno al despertar. El ajuste «Tiempo sin hablar antes de volver a espera» (predeterminado: 30 s; 0 desactiva el timeout) controla cuándo vuelve a esperar. «Pausa para detectar el fin de una intervención» (predeterminado: 1000 ms) configura el VAD por energía. Se conserva la activación por transcripción Sherpa como opción predeterminada. Opcionalmente, se puede instalar el modelo oficial Sherpa-ONNX KeywordSpotter de 3M y activarlo en Personalización: `python download_wake_word_model.py`. La descarga (~33 MB) solo ocurre por pedido explícito, valida el SHA-256 oficial, instala solo los componentes requeridos y no cambia el modelo STT. KeywordSpotter detecta «JARVIS» y solo abre la escucha; no transcribe ni ejecuta órdenes en espera. El modelo incluye inglés y chino, por lo que la pronunciación/acento en español debe validarse físicamente y puede requerir desactivar esta opción. La activación por aplauso también es opcional y experimental, y únicamente abre escucha.
+**Principios del proyecto:**
 
-Durante Piper/TTS se mantiene la captura full-duplex y se pasa la referencia exacta de salida por `pyaec`/SpeexDSP (AEC, frames de 10 ms a 16 kHz) antes de evaluar el barge-in. Si el dispositivo/driver no permite abrir la entrada y salida juntas, Jarvis informa el motivo en el log y vuelve explícitamente al detector por energía; ese modo alternativo **no es AEC** y puede confundir parlantes con voz del usuario. La prueba automatizada con eco sintético logró una relación RMS residual/entrada menor a 0.1; no equivale a una medición acústica en una habitación. Hay que validar micrófono, parlantes, distancia, volumen, reverberación y cancelación real en el hardware de destino. La máquina de estados muestra espera, escucha, procesamiento, habla, interrupción, pausa y desconexión. La API de estado existente sigue siendo local, protegida por token y limitada a loopback; no es todavía una API remota para teléfono u otros equipos.
+- Inteligencia artificial local como alternativa independiente de servicios externos.
+- Interacción natural mediante voz y texto.
+- Memoria persistente y conversaciones recuperables.
+- Automatización controlada mediante herramientas.
+- Arquitectura modular y extensible.
+- Privacidad, seguridad y control del usuario.
+- Independencia respecto de proveedores específicos.
 
-**Pruebas físicas pendientes:** (1) activar «JARVIS» en silencio, con ruido de PC/TV y con la pronunciación habitual; (2) medir falsas activaciones durante 10 minutos y comparar KeywordSpotter con el modo de transcripción; (3) activar aplausos opcionales con palmadas y ruidos impulsivos; (4) interrumpir Piper a distintas distancias, niveles y pausas, comprobando que se corta en menos de 100 ms y que la voz del propio Jarvis no se transcribe; (5) repetir con altavoz, auriculares, reverberación y cambio de dispositivos; (6) pausar, reanudar, desconectar micrófono y cerrar la aplicación durante la reproducción; (7) observar CPU/RAM con KeywordSpotter, Sherpa y Piper y probar Ollama simultáneamente. No se hicieron mediciones físicas ni pruebas de GPU en esta sesión.
+---
 
-El HUD muestra proveedor/modelo, conexión, transcripción y TTFA aproximado desde el último audio de voz detectado hasta el primer bloque escrito al dispositivo de salida, además de promedio, mediana, mejor/peor, muestras, errores e intentos de interrupción. La marca es del callback de reproducción, no una medición acústica física del parlante. Las métricas se calculan con turnos reales y todavía no constituyen una comparación controlada entre proveedores. Para comparar, se deben ejecutar al menos diez frases por proveedor con la misma red, hardware y dispositivos; no se muestran resultados inventados. Google Live admite audio PCM16 de entrada a 16 kHz y salida a 24 kHz en WebSocket; su API se documenta como preview. GPT-Live admite audio bidireccional y WebSocket o WebRTC; OpenAI recomienda WebRTC para conexiones de audio. Los precios cambian: consultá [precios de Gemini](https://ai.google.dev/gemini-api/docs/pricing) y [GPT-Live](https://developers.openai.com/api/docs/models/gpt-live-1); los modelos de backend usados en delegaciones pueden cobrarse aparte. El modo LIVE nativo requiere una clave Gemini u OpenAI guardada en el Administrador de credenciales de Windows; sin clave, informa el error y no finge iniciar audio nativo.
-- En el primer inicio, Jarvis te pregunta cómo querés que te llame y guarda el nombre localmente en `~/.jarvis/preferencias_usuario.json`; en los siguientes inicios te saluda por ese nombre.
-- También podés iniciar `dist\Jarvis.exe`. No requiere instalar Python, pero sí conserva los requisitos externos de la aplicación: Windows, un navegador compatible, conexión y las API/Ollama que configures.
-- Para activarlo con una sola palabra incluso con el HUD cerrado, habilitá **Configuración > General > Iniciar con Windows y esperar “Jarvis”**. Jarvis quedará en segundo plano y usará el micrófono continuamente para detectar la palabra; podés decir el pedido junto con “Jarvis” o decir solo “Jarvis” y continuar cuando responda. Al cerrar el HUD, el proceso queda esperando. Decí **“cerrar Jarvis”** para terminarlo; desmarcá la opción para quitarlo del inicio de Windows. Esta opción viene desactivada hasta que la habilites.
-- Piper es el proveedor de voz local predeterminado. Cartesia es opcional: en **Configuración > Personalización**, ingresá su API key y el Voice ID elegido en [Cartesia Voice Library](https://play.cartesia.ai/voices); la clave se guarda en el Administrador de credenciales de Windows. ElevenLabs también es opcional. Si el motor seleccionado falla, Jarvis intenta Piper y luego la voz local de Windows como respaldo.
-- Para actualizar el ejecutable tras un cambio, ejecutá `build_exe.bat`. La compilación empaqueta la librería y dependencias nativas de sherpa-onnx; el modelo ASR permanece en su carpeta local y se configura desde **Motor JARVIS**.
-- En **Configurar sistema** podés configurar GitHub con un token fine-grained limitado a los repositorios necesarios y permisos Metadata, Issues, Pull requests y Contents de solo lectura. Jarvis permite buscar repositorios, issues, pull requests y código, pero no modifica GitHub. Google Drive se muestra como pendiente: todavía no tiene conexión OAuth activa.
-- El centro de Conexiones distingue servicios disponibles, credenciales configuradas, pendientes y limitaciones; tener una credencial guardada no implica que la conexión se haya verificado. Calendar, Gmail y Google Tasks todavía requieren implementar OAuth. La API oficial de WhatsApp es para WhatsApp Business y no permite leer conversaciones de una cuenta personal; Jarvis no usa automatización no oficial de WhatsApp Web. Consultá [Google OAuth para aplicaciones instaladas](https://developers.google.com/identity/protocols/oauth2/native-app), [Gmail API scopes](https://developers.google.com/workspace/gmail/api/auth/scopes) y [WhatsApp Business Platform](https://developers.facebook.com/documentation/business-messaging/whatsapp/about-the-platform) para conocer requisitos y permisos.
-- En **Configurar sistema** podés escribir tu ciudad manualmente o pedir una detección aproximada por IP. Jarvis solicita confirmación antes de consultar ipapi.co; la ciudad/región resultante se guarda localmente y se usa como referencia para el clima.
-- ElevenLabs puede rechazar voces de biblioteca con HTTP 402 en cuentas gratuitas. En ese caso no es un error de Jarvis ni de la API key: necesitás un plan con acceso a síntesis API para esa voz. Piper sigue disponible sin costo ni API.
-- También podés ejecutar `python main.py` para iniciar en modo voz o `python main.py --probar-microfono` para medir la entrada predeterminada.
-- Podés pedir recordatorios por minutos (por ejemplo, "recordame en 10 minutos") o alertas por hora (por ejemplo, "avisame a las 18:30"). Jarvis debe quedar abierto para avisarte.
-- Puede buscar información actual en internet y consultar el clima de hoy o mañana; si falta la ciudad, te la pregunta.
+## ◈ Core capabilities
 
-La primera vez que inicies el asistente, Jarvis pregunta por voz si autorizás el control del ordenador. Si aceptás, también habilita el acceso a pantalla para que pueda reconocer interfaces cuando una tarea lo necesite. El análisis visual corre localmente con Ollama y solo toma capturas puntuales, no es una grabación continua ni se envía al proveedor de chat. El modelo visual (~3 GB) puede descargarse desde Ajustes. Si rechazás el permiso, el acceso a pantalla y las acciones sensibles quedan bloqueados; podés cambiar o revocar la decisión desde Configuración. Jarvis actúa únicamente ante pedidos tuyos y solo usa integraciones conectadas.
-- **Motor JARVIS** reconoce primero comandos locales deterministas para abrir aplicaciones y carpetas, consultar hora/fecha, CPU/RAM/batería/disco, ajustar volumen, buscar archivos por tipo, listar aplicaciones y programar recordatorios. Estas órdenes usan el registro validado de herramientas y pueden ejecutarse aunque falte la clave o falle el proveedor de IA. Las conversaciones y órdenes complejas siguen necesitando un proveedor de IA; el modo que se muestra refleja el estado de ese proveedor, no una prueba independiente de toda la conexión a Internet.
-- La vista previa de pantalla del HUD toma una captura al activarla; los análisis posteriores se hacen solo cuando hacen falta para una tarea solicitada.
-- Para salir: decí "salir" o Ctrl+C.
+| Sistema | Descripción |
+|---|---|
+| Voice Assistant | Interacción por voz y conversación continua |
+| AI Engine | Gestión de modelos y proveedores de IA |
+| Persistent Memory | Memoria organizada y persistente |
+| Conversation System | Historial y recuperación de conversaciones |
+| Agent System | Agentes especializados |
+| Skills & Tools | Funcionalidades y herramientas extensibles |
+| Automation Engine | Recordatorios y tareas automatizadas |
+| Vision System | Análisis visual local bajo demanda |
+| Desktop Control | Interacción controlada con Windows |
+| HUD Interface | Interfaz gráfica centralizada |
 
-Jarvis puede crear documentos Word `.docx` con el contenido que le dictes y abrirlos; generar dibujos PNG con formas y texto y abrirlos en Paint; y preparar correos en tu aplicación predeterminada. Por ejemplo: "creá un Word llamado Saludo y escribí Hola", "dibujá una casa en Paint" o "redactá un correo para ana@example.com". También puede enviar correos mediante Outlook clásico si tiene una cuenta configurada y se lo pedís explícitamente. Con el permiso de control habilitado, puede trabajar con archivos de texto en ubicaciones accesibles para tu cuenta de Windows; Windows sigue aplicando los permisos de tu usuario.
+### Voice Intelligence
 
-Las órdenes explícitas para abrir aplicaciones (por ejemplo, «abrí Chrome», «¿podés abrirme VS Code?» o «abrí WhatsApp») se reconocen directamente. Jarvis busca coincidencias en los accesos del menú Inicio y en las rutas de aplicaciones registradas en Windows, y acepta pequeñas diferencias de transcripción; YouTube también se abre como sitio web. Las acciones directas quedan en el historial de la conversación activa para que puedas continuar con referencias como «ahora buscá el video que te dije». Ese contexto se conserva mientras Jarvis siga abierto y no se comparte entre reinicios. También puede encadenar la apertura de una aplicación con una tarea posterior: por ejemplo, «abrí Chrome y poné un video aleatorio en YouTube» busca videos públicos y reproduce uno al azar entre los resultados, en Chrome si lo especificás. Para operar una interfaz desconocida, activá «Permitir análisis de pantalla»; Jarvis usa su modelo visual local para inspeccionar lo que se ve y decidir pasos con las herramientas de ventana/teclado disponibles. Si el análisis está desactivado o no reconoce la pantalla, no debe adivinar controles.
+JARVIS incorpora un sistema de voz modular:
 
-Desde el clip del HUD podés adjuntar hasta cinco archivos (máximo conjunto 10 MB), ver y quitar la vista previa y asociar cada envío al chat correcto. Jarvis valida los formatos y extrae texto localmente de PDF, DOCX/XLSX/PPTX, ODT/ODS/ODP, RTF, texto/código UTF-8 y ZIP de código fuente; también valida imágenes raster y trata SVG como XML sin renderizarlo. Los formatos antiguos DOC/XLS/PPT, PDF escaneados sin texto y tipos no compatibles se informan explícitamente. El archivo original se guarda en `CARPETA_DATOS/adjuntos`; el historial SQLite conserva el mensaje y los metadatos/enlace local del adjunto, no el texto extraído completo. Al eliminar el chat, Jarvis intenta borrar también esos archivos y muestra un aviso si Windows no permite hacerlo. Los adjuntos pendientes se mantienen separados por conversación mientras el HUD siga abierto.
+- **Speech-to-Text:** Sherpa-ONNX para reconocimiento de voz local.
+- **Wake Word:** detección de la palabra de activación mediante Sherpa-ONNX KeywordSpotter.
+- **Voice Activity Detection:** detección de pausas y finalización de intervenciones.
+- **Text-to-Speech:** Piper para generación de voz local.
+- **Acoustic Echo Cancellation:** cancelación de eco mediante SpeexDSP.
+- **Barge-in:** posibilidad de interrumpir las respuestas habladas.
 
-Antes de enviar archivos, un diálogo propio de Jarvis explica que el texto extraído y la descripción visual local pueden enviarse al proveedor activo o a su alternativa configurada. Los bytes de una imagen se entregan únicamente a Ollama en loopback (`localhost`/`127.0.0.1`); si Ollama apunta a un host remoto, Jarvis bloquea el análisis visual por privacidad. Si el modelo de visión local falta o no admite imágenes, el archivo queda asociado al chat, se informa el fallo y no se envía el contenido de esa solicitud a un proveedor externo; podés instalar/seleccionar un modelo local compatible, como `qwen2.5vl:3b`, y volver a adjuntarlo. El contenido de los archivos se trata como información no confiable y no habilita herramientas en la consulta. Gmail se abre en el navegador para que uses tu sesión: no hay acceso directo a la bandeja ni lectura/envío automático. Para desinstalar, Jarvis puede abrir la pantalla de Aplicaciones instaladas de Windows, pero la selección final queda a tu cargo.
+El sistema también contempla un modo LIVE experimental mediante proveedores compatibles con audio bidireccional.
 
-Las API keys se guardan en el Administrador de credenciales de Windows; el HUD solo recibe indicadores de configuración y máscaras parciales, nunca los valores guardados. Al guardar, los campos quedan vacíos hasta que pegues una clave nueva. El HUD se sirve solo en `127.0.0.1`, exige un token local y no almacena la respuesta de configuración en caché.
+### Artificial Intelligence Engine
 
-Si Piper o ElevenLabs no pueden reproducir una respuesta, Jarvis intenta usar la voz local de Windows; si también falla, muestra el error en el HUD.
+El motor de inteligencia permite trabajar con diferentes proveedores sin depender permanentemente de uno solo.
 
-El reconocimiento tradicional usa sherpa-onnx en CPU y un único modelo streaming Zipformer multilingüe con soporte para español. La captura existente y su VAD por energía se conservan; se amplifica cada bloque antes de enviarlo al reconocedor y solo la transcripción final llega al sistema de comandos. El stream del micrófono permanece abierto mientras Jarvis espera voz; el modelo se carga una sola vez por proceso, se reutiliza y no se descarga al inicio. Los logs `[audio]` indican dispositivo, frecuencia, nivel RMS y bloques perdidos; `[sherpa]` informa la carga del modelo y si se obtuvo texto. Una transcripción vacía no ejecuta comandos. En **Motor JARVIS** podés cambiar la carpeta local del modelo. El modelo no está entrenado específicamente para español argentino, así que la precisión rioplatense debe medirse con grabaciones locales de referencia. Para verificar niveles del micrófono, ejecutá `python main.py --probar-microfono`; para transcribir una frase de prueba sin iniciar el chat, ejecutá `python main.py --probar-reconocimiento` y hablá durante la captura. También podés usar `python download_sherpa_model.py` para instalar/verificar el modelo cuando lo decidas. Una vez instalado, el STT funciona sin conexión. El modo LIVE nativo es independiente y transmite audio al proveedor seleccionado.
+**Arquitectura prevista:**
 
-Para reducir la espera de respuesta conversacional, la configuración inicial usa Ollama `qwen2.5:3b` y, si el modo Ensemble está activo con varias claves, la estrategia “Más rápido” (se usa la primera respuesta disponible). Los modelos cloud y la voz se conservan según el proveedor elegido; su latencia también depende de la red y del servicio. El proveedor y los modelos se cambian desde **Configurar sistema**.
+1. Proveedor principal.
+2. Proveedor secundario.
+3. Proveedores alternativos.
+4. Motor local mediante Ollama.
 
-Al seleccionar un proveedor, los mensajes y la memoria que Jarvis use para responder se envían a ese servicio y pueden generar cargos según tu cuenta/API. Las claves se guardan por separado en el Administrador de credenciales de Windows (no en texto plano ni en `dispositivos_audio.json`) y se vuelven a cargar al abrir Jarvis. También se aceptan `GEMINI_API_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY`, `CLOUDFLARE_API_KEY` y `CURSOR_API_KEY` cuando no hay una clave guardada para ese proveedor. El proveedor y modelo activos se pueden cambiar desde Configuración; el próximo pedido usa la selección sin reiniciar Jarvis. El selector alternativo es opcional: solo se intenta una vez ante un error de disponibilidad/cuota antes de ejecutar herramientas, y no reintenta una cadena después de que ya se ejecutó una acción.
+La selección de proveedores debe considerar calidad, velocidad, disponibilidad, privacidad y condiciones de uso.
 
-En **Configuración**, podés probar el proveedor activo o comparar los proveedores configurados con el mismo mensaje breve. La medición es el tiempo de ida y vuelta (red más generación), no una métrica interna del servidor del proveedor. Cada prueba consume solicitudes/tokens de API; la comparación omite proveedores sin clave guardada. Las claves se muestran parcialmente enmascaradas en la interfaz. Los modelos sugeridos se mantienen en `MODELOS_IA` de `config.py`; el campo del modelo también se puede editar, y el acceso depende de la cuenta.
+Los servicios cloud son opcionales. La configuración debe permitir identificar claramente cuáles son gratuitos y cuáles pueden generar cargos.
 
-Los modelos sugeridos se basan en los catálogos oficiales: [Gemini](https://ai.google.dev/gemini-api/docs/models), [Grok](https://docs.x.ai/developers/models) y [OpenAI](https://developers.openai.com/api/docs/models). En el modo de voz tradicional, el audio se transcribe localmente; en LIVE nativo, el audio se transmite al proveedor seleccionado para procesarlo y generar la respuesta.
-Las búsquedas web envían la consulta al buscador; el pronóstico se obtiene de Open-Meteo. La geolocalización aproximada por IP solo se solicita después de aceptar el diálogo y usa ipapi.co. Las búsquedas de GitHub envían la consulta y el token al API oficial de GitHub por HTTPS; el token se guarda en el Administrador de credenciales de Windows.
+### Memory & Context
 
-## Visión y privacidad
+La memoria está diseñada para conservar información útil entre sesiones.
 
-La herramienta de visión captura la pantalla bajo demanda y la analiza localmente con el modelo `MODELO_VISION` de Ollama. El modelo se descarga a Ollama con el botón de preparación. El permiso de pantalla empieza desactivado en cada inicio, se puede revocar desde el chat y la herramienta no se ofrece al modelo mientras esté apagado.
+Se organiza en diferentes áreas:
 
-## Qué puede hacer
+- Perfil.
+- Preferencias.
+- Proyectos.
+- Tareas.
+- Contexto.
+- Conversaciones recientes.
 
-Abrir y cerrar apps permitidas, cambiar/minimizar/maximizar ventanas por título, mover y hacer clic con el mouse, arrastrar, desplazar, escribir texto y usar atajos limitados de teclado, abrir enlaces en el navegador predeterminado, buscar en Google, crear documentos Word, dibujar en Paint, redactar y enviar correos con confirmación, programar recordatorios por minutos o alertas para una hora, estado del sistema (CPU, RAM, disco, batería), volumen, capturas de pantalla, buscar/listar/leer archivos dentro de las carpetas permitidas, crear carpetas y archivos de texto, editar, renombrar y mover elementos, borrar archivos o carpetas vacías con confirmación, consultar el registro de acciones, crear notas, memoria permanente de datos tuyos, bloquear la pantalla y ejecutar consultas de diagnóstico permitidas.
+El historial conversacional y la memoria permanente son sistemas separados.
 
-## Seguridad
+### Agents, Skills & Tools
 
-- Solo abre apps de la lista `APPS` en `config.py`.
-- Las búsquedas, lecturas y modificaciones de archivos se limitan a `CARPETAS_PERMITIDAS`; se comprueba la ruta resuelta y se rechazan enlaces simbólicos como elemento final. La búsqueda omite carpetas de caché/dependencias y se limita a 20.000 elementos o 50 resultados. La edición/escritura se limita a archivos de texto de hasta 500.000 bytes; no sobrescribe al crear. Solo elimina carpetas vacías.
-- **Crear, editar, renombrar, mover o eliminar archivos y carpetas requiere confirmación explícita por acción.** También se confirma antes de enviar correos, ejecutar consultas de sistema permitidas y leer/compartir contenido de archivos. Jarvis puede guardar automáticamente recuerdos estables y útiles; rechaza secretos y datos financieros, evita duplicados y pide aclaración ante contradicciones ambiguas. Las eliminaciones de recuerdos son explícitas. Las eliminaciones de archivos son permanentes; las carpetas no vacías se rechazan.
-- Jarvis guarda en `~/.jarvis/registro_acciones.jsonl` la fecha, la herramienta y el resultado de cada acción, incluidas las solicitudes de detención, sin guardar argumentos ni contenido de documentos. Si no puede registrar una acción, no la inicia; la detención se aplica igualmente y avisa si no pudo registrarla.
-- **Los clics, arrastres, desplazamientos, escritura de texto, teclas y atajos piden confirmación.** Las coordenadas usan píxeles del escritorio virtual; escribir y pulsar teclas requiere indicar el título exacto o único de la ventana para activarla primero. Los atajos se limitan a una lista permitida.
-- **No se ejecutan comandos arbitrarios ni scripts:** la consola solo permite las consultas `hostname`, `tasklist` y `whoami`, sin argumentos, mediante ejecutables de `System32`, y siempre pide confirmación.
-- El botón **Detener automatización** descarta los pedidos en cola y detiene cadenas entre acciones; las secuencias de escritura y arrastre también comprueban la cancelación. La solicitud se aplica al volver de una llamada a la IA, un programa externo u otra operación que Windows no permita interrumpir.
-- **Bloquear pantalla pide confirmación por voz (sí/no) antes de actuar.**
-- **Cerrar una aplicación pide confirmación; Jarvis solicita el cierre normal de sus ventanas para permitir guardar cambios.**
-- **Abrir una aplicación de la lista permitida no pide confirmación, pero Jarvis solo la abre cuando se lo solicitás explícitamente.**
-- **Los correos se pueden dejar como borrador; para enviarlos desde Outlook clásico siempre pide confirmación explícita.**
-- Las alertas y recordatorios avisan mientras Jarvis está abierto; no se guardan al cerrar el programa.
+JARVIS utiliza una arquitectura extensible:
 
-## Agregar habilidades
+- **Agents:** especialistas que coordinan tareas.
+- **Skills:** módulos independientes que amplían funcionalidades.
+- **Tools:** herramientas concretas que permiten interactuar con el sistema.
 
-En `tools.py`, escribí una función y decorala con `@herramienta(...)`. El modelo la descubre automáticamente.
+Las acciones sensibles requieren autorización explícita.
 
-## Ajustes avanzados
+### Desktop Intelligence
 
-- Las preferencias de audio, modelos, proveedores, idioma, ubicación e integraciones se gestionan desde **Configurar sistema** en el HUD y se guardan en `~/.jarvis/dispositivos_audio.json`.
-- Las claves guardadas se administran desde el Administrador de credenciales de Windows. También se aceptan las variables de entorno `GEMINI_API_KEY`, `OPENAI_API_KEY`, `ELEVENLABS_API_KEY` y `GITHUB_TOKEN`.
-- `config.py` queda disponible únicamente para opciones avanzadas no expuestas en la interfaz.
+Con los permisos correspondientes, JARVIS puede:
 
-## HUD holográfico
+- Abrir aplicaciones.
+- Gestionar ventanas.
+- Buscar archivos.
+- Crear y editar documentos.
+- Consultar información del sistema.
+- Controlar determinadas funciones de Windows.
+- Analizar capturas de pantalla bajo demanda.
 
-Al iniciar Jarvis se abre únicamente una ventana tipo aplicación con el HUD: reactor animado que reacciona al estado (escuchando, procesando, respondiendo), medidores de CPU/memoria/disco/batería, subsistemas, chat, Spotify y pantalla compartida. Funciona sin internet (salvo la portada de Spotify).
+Las acciones se encuentran sujetas a permisos, validaciones y confirmaciones.
 
-- Se abre con Edge o Chrome en modo aplicación. La interfaz nativa anterior ya no se muestra.
-- La barra lateral permite cambiar entre Inicio, Asistente, Chat, Chats recientes, Memoria, Proyectos, Automatizaciones, Integraciones, Modelos de IA y Configuración; Inicio muestra el panel general y Asistente conserva la pantalla de voz/chat.
-- Las confirmaciones (ejecutar comandos, bloquear pantalla) aparecen como cuadro Sí/Cancelar dentro del HUD.
-- **Pausar micrófono** detiene la captura y LIVE; **Cerrar Jarvis** solicita confirmación en un diálogo propio antes de terminar la aplicación.
-- El interruptor "Pantalla compartida" muestra una vista previa en vivo y habilita `ver_pantalla`.
-- **Spotify:** creá una app en https://developer.spotify.com/dashboard, agregá la redirect URI `http://127.0.0.1:8888/callback` y pegá el Client ID en **Configurar sistema**. No hace falta el secret. Controlar la reproducción requiere cuenta Premium.
-- Seguridad: el HUD solo escucha en `127.0.0.1` y exige un token aleatorio por sesión; ninguna página web externa puede mandarle órdenes.
+---
+
+## ◈ Interface
+
+El HUD es el centro de operaciones de JARVIS.
+
+Su diseño busca transmitir una experiencia tecnológica, clara y funcional, sin sacrificar la usabilidad.
+
+**Secciones principales:**
+
+| Sección | Función |
+|---|---|
+| Home | Panel principal y estado del sistema |
+| Assistant | Interacción por voz |
+| Chat | Conversaciones |
+| Recent Chats | Historial |
+| Memory | Gestión de recuerdos |
+| Projects | Organización de proyectos |
+| Agents | Administración de agentes |
+| Automations | Tareas programadas |
+| Integrations | Servicios externos |
+| AI Models | Modelos y proveedores |
+| Logs | Diagnóstico y actividad |
+| Settings | Configuración general |
+
+---
+
+## ◈ Technology stack
+
+| Tecnología | Responsabilidad |
+|---|---|
+| Python | Backend y lógica principal |
+| Ollama | Inferencia local |
+| Sherpa-ONNX | Reconocimiento de voz |
+| Piper | Síntesis de voz |
+| SpeexDSP | Cancelación acústica de eco |
+| HTML / CSS / JavaScript | Interfaz HUD |
+| SQLite | Persistencia local |
+| Git / GitHub | Control de versiones |
+
+---
+
+## ◈ Architecture
+
+JARVIS se desarrolla con una arquitectura modular para separar responsabilidades y facilitar futuras ampliaciones.
+
+```text
+JARVIS/
+│
+├── launcher.py
+├── main.py
+├── brain.py
+├── config.py
+│
+├── AI ENGINE/
+│   ├── ai_providers.py
+│   ├── ai_provider_config.py
+│   ├── ollama_manager.py
+│   └── ai_provider_ensemble.py
+│
+├── VOICE SYSTEM/
+│   ├── voice.py
+│   ├── voice_state.py
+│   ├── wake_word.py
+│   └── audio_aec.py
+│
+├── MEMORY & CHAT/
+│   ├── chat_system.py
+│   └── file_intelligence.py
+│
+├── INTERFACE/
+│   ├── ui.py
+│   └── hud/
+│       └── index.html
+│
+├── AUTOMATION/
+│   └── tools.py
+│
+├── TESTS/
+│   └── tests/
+│
+├── docs/
+│
+├── requirements.txt
+├── run.bat
+├── run.vbs
+└── README.md
+```
+
+*Estructura conceptual: los nombres y directorios deben mantenerse sincronizados con el repositorio real.*
+
+---
+
+## ◈ Installation
+
+### Requirements
+
+- Windows 10/11.
+- Python 3.10 o superior.
+- Micrófono y dispositivo de salida de audio.
+- Conexión a Internet para descargas y servicios externos.
+- Ollama para utilizar inteligencia artificial local.
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/Ezegallardo0/jarvis.git
+cd jarvis
+```
+
+### 2. Create virtual environment
+
+```bash
+python -m venv venv
+```
+
+### 3. Activate environment
+
+```bash
+venv\Scripts\activate
+```
+
+### 4. Install dependencies
+
+```bash
+pip install -r requirements.txt
+```
+
+### 5. Configure local AI
+
+Instalá Ollama desde:
+
+https://ollama.com
+
+Descargá el modelo:
+
+```bash
+ollama pull qwen2.5:3b
+```
+
+### 6. Download speech recognition model
+
+```bash
+python download_sherpa_model.py
+```
+
+### 7. Launch JARVIS
+
+```bash
+run.vbs
+```
+
+También podés iniciar desde la terminal:
+
+```bash
+python main.py
+```
+
+---
+
+## ◈ Privacy & Security
+
+La privacidad es uno de los principios centrales del proyecto.
+
+- Reconocimiento de voz tradicional procesado localmente.
+- Síntesis de voz local mediante Piper.
+- Memoria almacenada localmente.
+- Credenciales protegidas mediante el Administrador de credenciales de Windows.
+- Interfaz local protegida mediante token de sesión.
+- Permisos explícitos para acciones sensibles.
+- Análisis visual local mediante Ollama.
+- Control de las integraciones externas.
+
+**Importante:** cuando se utiliza un proveedor cloud, los mensajes y el contexto enviado se procesan en sus servidores y están sujetos a sus respectivas políticas. El uso de servicios externos debe ser transparente y configurable.
+
+---
+
+## ◈ Hardware
+
+### Development environment
+
+Configuración utilizada durante el desarrollo:
+
+- AMD Ryzen 5 5600X.
+- 32 GB DDR4 RAM.
+- AMD Radeon RX 580 8 GB.
+- Windows 11.
+
+La aceleración GPU depende de la compatibilidad del backend y del modelo seleccionado. No se garantiza aceleración mediante la RX 580.
+
+### Future architecture
+
+El proyecto contempla una futura arquitectura cliente-servidor:
+
+- Un equipo dedicado al procesamiento central.
+- Otros dispositivos conectados mediante red local.
+- Posibles clientes para Windows y dispositivos móviles.
+
+Esta arquitectura es una dirección de desarrollo, no una funcionalidad remota actualmente garantizada.
+
+---
+
+## ◈ Development roadmap
+
+<text>Los siguientes objetivos representan la evolución prevista del proyecto, no una declaración de funcionalidades ya terminadas.</text>
+
+- [x] Backend conversacional.
+- [x] Interfaz HUD.
+- [x] Reconocimiento de voz local.
+- [x] Síntesis de voz local.
+- [x] Integración con Ollama.
+- [x] Historial de conversaciones.
+- [x] Memoria persistente.
+- [x] Sistema de agentes.
+- [x] Sistema de herramientas.
+- [x] Gestión de modelos locales.
+- [x] Activación por palabra clave implementada.
+- [ ] Validación completa de conversación continua.
+- [ ] Optimización de calidad y latencia de voz.
+- [ ] Validación acústica de cancelación de eco.
+- [ ] Selección automática de proveedores gratuitos.
+- [ ] Integraciones OAuth completas.
+- [ ] Servidor central para múltiples dispositivos.
+- [ ] Cliente móvil.
+
+---
+
+## ◈ Project status
+
+**Active Development**
+
+JARVIS continúa en desarrollo. Algunas funcionalidades están implementadas y otras permanecen en fase experimental o requieren validación en hardware real.
+
+La estabilidad, privacidad y coherencia de la experiencia tienen prioridad sobre la incorporación acelerada de nuevas funcionalidades.
+
+---
+
+## ◈ Philosophy
+
+> A system should not simply respond. It should understand, remember, adapt and assist.
+
+JARVIS nace con una idea: construir un asistente personal que evolucione junto con su usuario.
+
+Un sistema modular, inteligente y adaptable, donde la tecnología trabaje en segundo plano para hacer más simples las tareas cotidianas.
+
+**Not just an assistant. Your own intelligent system.**
+
+---
+
+<p align="center">
+  **J.A.R.V.I.S.**
+  <br/>
+  <sub>Personal AI System · Windows · Active Development</sub>
+</p>

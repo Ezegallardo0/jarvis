@@ -48,6 +48,8 @@ def crear_opciones_solicitud(proveedor, modelo, mensajes, herramientas=None):
     if herramientas is not None:
         opciones["tools"] = herramientas
         opciones["tool_choice"] = "auto"
+        if proveedor == "openrouter":
+            opciones["provider"] = {"require_parameters": True}
     return opciones
 
 
@@ -93,8 +95,41 @@ def catalogo_proveedores():
             "tipo": "cloud",
             "requiere_api_key": True,
             "streaming_texto": proveedor.streaming_texto,
-            "herramientas": True,
+            "herramientas": proveedor.herramientas,
+            "free_tier": proveedor.free_tier,
+            "requiere_confirmacion_gratuita": proveedor.requiere_confirmacion_gratuita,
         }
         for codigo, proveedor in PROVEEDORES.items()
     )
     return catalogo
+
+
+def actualizar_modelos_openrouter_gratuitos(timeout=10):
+    """Fetch only zero-priced OpenRouter model variants; never returns paid IDs."""
+    import httpx
+
+    respuesta = httpx.get(
+        "https://openrouter.ai/api/v1/models?output_modalities=text",
+        timeout=httpx.Timeout(timeout, connect=min(timeout, 5)),
+    )
+    respuesta.raise_for_status()
+    datos = respuesta.json()
+    modelos = []
+    for modelo in datos.get("data", []):
+        identificador = str(modelo.get("id") or "")
+        precios = modelo.get("pricing") or {}
+        if (
+            not identificador.endswith(":free")
+            or str(precios.get("prompt")) != "0"
+            or str(precios.get("completion")) != "0"
+        ):
+            continue
+        modelos.append(
+            {
+                "id": identificador,
+                "context_length": modelo.get("context_length"),
+                "tools": "tools" in (modelo.get("supported_parameters") or []),
+            }
+        )
+    modelos.sort(key=lambda item: (not item["tools"], item["id"]))
+    return modelos

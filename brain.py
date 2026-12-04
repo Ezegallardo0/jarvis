@@ -15,6 +15,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import ai_providers
+import ai_provider_runtime
 import config
 import core_engine
 import tools
@@ -398,6 +399,7 @@ class Cerebro:
         self.cliente = None
         self.proveedor_alternativo = None
         self.clave_alternativa = None
+        self.proveedor_primario = provider or config.PROVEEDOR_IA
         self.historial = []
         self.ia_estado = "sin_verificar"
         self.ia_error = ""
@@ -465,7 +467,11 @@ class Cerebro:
                 print(f"[core] {self.ia_error}")
             elif self.proveedor != proveedor or self.api_key != api_key or self.cliente is None:
                 try:
-                    self.cliente = ai_providers.crear_cliente(proveedor, api_key)
+                    self.cliente = ai_providers.crear_cliente(
+                        proveedor,
+                        api_key,
+                        timeout=config.TIMEOUT_IA_SEG,
+                    )
                 except ModuleNotFoundError as error:
                     if error.name != "openai":
                         raise
@@ -498,6 +504,15 @@ class Cerebro:
                 historial.append({"role": "user", "content": entrada.get("content", "")})
             elif rol == "assistant" and not entrada.get("tool_calls"):
                 historial.append({"role": "assistant", "content": entrada.get("content", "")})
+            elif rol == "tool":
+                nombre = entrada.get("tool_name") or entrada.get("name") or "herramienta"
+                historial.append({
+                    "role": "assistant",
+                    "content": (
+                        f"Resultado previo de {nombre}: "
+                        f"{entrada.get('content', '')}"
+                    ),
+                })
         self.historial = historial
 
     def verificar(self):
@@ -589,7 +604,13 @@ class Cerebro:
             resto = resto[1:]
         self.historial = resto
 
-    def responder(self, texto, permitir_herramientas=True, al_fragmento=None):
+    def responder(
+        self,
+        texto,
+        permitir_herramientas=True,
+        al_fragmento=None,
+        usuario_agregado=False,
+    ):
         if core_engine.solicitud_actual() is None:
             with core_engine.contexto_solicitud(
                 uuid4().hex,
@@ -600,6 +621,7 @@ class Cerebro:
                     texto,
                     permitir_herramientas=permitir_herramientas,
                     al_fragmento=al_fragmento,
+                    usuario_agregado=usuario_agregado,
                 )
         if tools.detencion_solicitada():
             return "Detención solicitada. No voy a iniciar nuevas acciones."
@@ -615,36 +637,63 @@ class Cerebro:
                 return _registrar_accion_directa(
                     self, texto, resultado_local.respuesta
                 )
+        self._recuperar_proveedor_primario()
+        if self.proveedor != "ollama" and not self._proveedor_gratuito_autorizado(
+            self.proveedor
+        ):
+            intentados = {self.proveedor}
+            if self._activar_fallback(intentados):
+                return self.responder(
+                    texto,
+                    permitir_herramientas=permitir_herramientas,
+                    al_fragmento=al_fragmento,
+                    usuario_agregado=usuario_agregado,
+                )
+            self.ia_estado = "error"
+            return "No pude responder en este momento. Probá de nuevo más tarde."
         if getattr(self, "cliente", None) is None:
             self.ia_estado = "error"
-            return (
-                "El proveedor de IA no está disponible. El Core local sigue activo "
-                "para los comandos locales reconocidos."
-            )
+            intentados = {self.proveedor}
+            if self._activar_fallback(intentados):
+                return self.responder(
+                    texto,
+                    permitir_herramientas=permitir_herramientas,
+                    al_fragmento=al_fragmento,
+                    usuario_agregado=usuario_agregado,
+                )
+            return "No pude responder en este momento. Probá de nuevo más tarde."
         if self.proveedor != "ollama":
             if permitir_herramientas:
                 if al_fragmento is None:
-                    return self._responder_api(texto)
+                    return self._responder_api(
+                        texto, usuario_agregado=usuario_agregado
+                    )
                 return self._responder_api(
                     texto,
                     al_fragmento=al_fragmento,
+                    usuario_agregado=usuario_agregado,
                 )
             if al_fragmento is None:
                 return self._responder_api(
                     texto,
+                    usuario_agregado=usuario_agregado,
                     permitir_herramientas=False,
                 )
             return self._responder_api(
                 texto,
+                usuario_agregado=usuario_agregado,
                 permitir_herramientas=False,
                 al_fragmento=al_fragmento,
             )
-        self.historial.append({"role": "user", "content": texto})
+        if not usuario_agregado:
+            self.historial.append({"role": "user", "content": texto})
         self._recortar()
         herramientas_ejecutadas = False
         for _ in range(6):  # máx. rondas de herramientas por pedido
             if tools.detencion_solicitada():
                 return "Detención recibida. No ejecutaré más acciones de esta solicitud."
+            inicio_proveedor = time.perf_counter()
+            proveedor_actual = self.proveedor
             try:
                 opciones_chat = {
                     "model": config.MODELO,
@@ -708,35 +757,27 @@ class Cerebro:
                     )
             except Exception as error:
                 self.ia_estado = "error"
-                if not herramientas_ejecutadas and self._activar_fallback():
-                    nombre = ai_providers.PROVEEDORES[self.proveedor].nombre
-                    try:
-                        if al_fragmento is None:
-                            if permitir_herramientas:
-                                respuesta = self._responder_api(
-                                    texto,
-                                    usuario_agregado=True,
-                                )
-                            else:
-                                respuesta = self._responder_api(
-                                    texto,
-                                    usuario_agregado=True,
-                                    permitir_herramientas=False,
-                                )
-                        else:
-                            respuesta = self._responder_api(
-                                texto,
-                                usuario_agregado=True,
-                                permitir_herramientas=permitir_herramientas,
-                                al_fragmento=al_fragmento,
-                            )
-                    except Exception as error_alternativo:
-                        raise RuntimeError(
-                            f"Ollama no respondió y el proveedor alternativo también falló: "
-                            f"{error_alternativo}"
-                        ) from error
-                    return f"Ollama no respondió; usé {nombre}. {respuesta}"
-                raise
+                detalle = ai_providers.error_publico(proveedor_actual, error)
+                ai_provider_runtime.registrar_error(
+                    proveedor_actual,
+                    detalle,
+                    getattr(error, "status_code", None),
+                )
+                print(f"[ia:{proveedor_actual}] {detalle}")
+                intentados = {proveedor_actual}
+                if not herramientas_ejecutadas and self._activar_fallback(intentados):
+                    return self.responder(
+                        texto,
+                        permitir_herramientas=permitir_herramientas,
+                        al_fragmento=al_fragmento,
+                        usuario_agregado=True,
+                    )
+                self.ia_error = detalle
+                return "No pude responder en este momento. Probá de nuevo más tarde."
+            ai_provider_runtime.registrar_exito(
+                proveedor_actual,
+                (time.perf_counter() - inicio_proveedor) * 1000,
+            )
             self.ia_estado = "conectado"
             msg = resp.message
             if msg.tool_calls and not permitir_herramientas:
@@ -785,13 +826,17 @@ class Cerebro:
             self.historial.append({"role": "user", "content": texto})
         self._recortar()
         herramientas_ejecutadas = False
-        fallback_usado = False
-        reintentos_transitorios = 0
-        error_proveedor_principal = None
+        intentados = set()
+        reintentos_transitorios = set()
         fragmentos_emitidos = False
-        for _ in range(6):
+        rondas_herramientas = 0
+        for _ in range(18):
             if tools.detencion_solicitada():
                 return "Detención recibida. No ejecutaré más acciones de esta solicitud."
+            proveedor_actual = self.proveedor
+            inicio_proveedor = time.perf_counter()
+            if proveedor_actual not in intentados:
+                intentados.add(proveedor_actual)
             try:
                 opciones = ai_providers.crear_opciones_solicitud(
                     self.proveedor,
@@ -848,10 +893,18 @@ class Cerebro:
                     llamada_historial = mensaje.model_dump(exclude_none=True)
             except Exception as error:
                 self.ia_estado = "error"
+                detalle = ai_providers.error_publico(
+                    proveedor_actual, error, self.api_key
+                )
+                ai_provider_runtime.registrar_error(
+                    proveedor_actual,
+                    detalle,
+                    getattr(error, "status_code", None),
+                )
+                print(f"[ia:{proveedor_actual}] {detalle}")
                 if fragmentos_emitidos:
-                    raise RuntimeError(
-                        "La conexión se interrumpió después de comenzar la respuesta en vivo."
-                    ) from error
+                    self.ia_error = detalle
+                    return "No pude completar la respuesta. Probá de nuevo más tarde."
                 codigo = getattr(error, "status_code", None)
                 tipo = type(error).__name__.casefold()
                 transitorio = (
@@ -860,14 +913,8 @@ class Cerebro:
                     or "connection" in tipo
                     or "timeout" in tipo
                 )
-                if transitorio and reintentos_transitorios < 1:
-                    reintentos_transitorios += 1
-                    detalle = ai_providers.error_publico(
-                        self.proveedor, error, self.api_key
-                    )
-                    print(
-                        f"[ia:{self.proveedor}] {detalle} Reintentando una vez..."
-                    )
+                if transitorio and proveedor_actual not in reintentos_transitorios:
+                    reintentos_transitorios.add(proveedor_actual)
                     self.ia_estado = "comprobando"
                     time.sleep(1)
                     continue
@@ -880,37 +927,22 @@ class Cerebro:
                 if (
                     reintentable
                     and not herramientas_ejecutadas
-                    and not fallback_usado
                 ):
-                    error_proveedor_principal = ai_providers.error_publico(
-                        self.proveedor, error, self.api_key
-                    )
-                    try:
-                        fallback_activo = self._activar_fallback()
-                    except Exception as error_fallback:
-                        detalle_fallback = (
-                            "No se pudo activar el proveedor alternativo; revisá su API key "
-                            "y configuración."
-                            if isinstance(error_fallback, ValueError)
-                            else ai_providers.error_publico(
-                                self.proveedor_alternativo,
-                                error_fallback,
-                                self.clave_alternativa,
+                    if self._activar_fallback(intentados):
+                        if self.proveedor == "ollama":
+                            return self.responder(
+                                texto,
+                                permitir_herramientas=permitir_herramientas,
+                                al_fragmento=al_fragmento,
+                                usuario_agregado=True,
                             )
-                        )
-                        raise RuntimeError(
-                            f"{error_proveedor_principal} {detalle_fallback}"
-                        ) from error
-                    if fallback_activo:
-                        fallback_usado = True
                         continue
-                detalle = self._explicar_error_api(error)
-                if fallback_usado and error_proveedor_principal:
-                    detalle = (
-                        f"{error_proveedor_principal} El proveedor alternativo también falló: "
-                        f"{detalle}"
-                    )
-                raise RuntimeError(detalle) from error
+                self.ia_error = detalle
+                return "No pude responder en este momento. Probá de nuevo más tarde."
+            ai_provider_runtime.registrar_exito(
+                proveedor_actual,
+                (time.perf_counter() - inicio_proveedor) * 1000,
+            )
             self.ia_estado = "conectado"
             if mensaje.tool_calls and not permitir_herramientas:
                 raise RuntimeError(
@@ -923,10 +955,10 @@ class Cerebro:
                 respuesta = (mensaje.content or "").strip() or "Listo."
                 if transmitir and cancelada:
                     return respuesta
-                if fallback_usado:
-                    nombre = ai_providers.PROVEEDORES[self.proveedor].nombre
-                    return f"El proveedor principal no respondió; usé {nombre}. {respuesta}"
                 return respuesta
+            if rondas_herramientas >= 6:
+                return "No pude completar esa acción ahora. Probá de nuevo más tarde."
+            rondas_herramientas += 1
             cancelada = False
             for llamada_herramienta in mensaje.tool_calls:
                 nombre = llamada_herramienta.function.name
@@ -989,26 +1021,107 @@ class Cerebro:
     def _explicar_error_api(self, error):
         return ai_providers.error_publico(self.proveedor, error, self.api_key)
 
-    def _activar_fallback(self):
-        proveedor = self.proveedor_alternativo
-        if not proveedor or proveedor == self.proveedor:
+    @staticmethod
+    def _proveedor_gratuito_autorizado(proveedor):
+        from ai_provider_config import (
+            PROVEEDORES_IA_CONFIRMACION_GRATUITA,
+            PROVEEDORES_IA_GRATUITOS,
+        )
+
+        if proveedor not in PROVEEDORES_IA_GRATUITOS:
             return False
-        anterior = (
-            self.proveedor,
-            self.api_key,
-            self.modelo,
-            self.cliente,
-            self.proveedor_alternativo,
-            self.clave_alternativa,
-            self.ia_estado,
-            self.ia_error,
+        if (
+            proveedor in PROVEEDORES_IA_CONFIRMACION_GRATUITA
+            and proveedor not in config.PROVEEDORES_IA_GRATIS_CONFIRMADOS
+        ):
+            return False
+        modelo = ai_providers.obtener_modelo(proveedor)
+        if proveedor == "gemini":
+            return modelo == "gemini-3.8-flash"
+        if proveedor == "groq":
+            return modelo in config.MODELOS_IA["groq"]
+        return modelo == "openrouter/free" or modelo.endswith(":free")
+
+    def _clave_para_proveedor(self, proveedor):
+        especificacion = ai_providers.PROVEEDORES.get(proveedor)
+        if especificacion is None:
+            return ""
+        clave = os.environ.get(especificacion.variable_entorno, "").strip()
+        if clave:
+            return clave
+        try:
+            import keyring
+
+            if sys.platform == "win32":
+                from keyring.backends.Windows import WinVaultKeyring
+
+                keyring.set_keyring(WinVaultKeyring())
+            return keyring.get_password("Jarvis", proveedor) or ""
+        except Exception as error:
+            print(f"[credenciales:{proveedor}] No pude leer la clave local: {error}")
+            return ""
+
+    def _recuperar_proveedor_primario(self):
+        if self.proveedor == self.proveedor_primario:
+            return False
+        proveedor = self.proveedor_primario
+        if proveedor != "ollama" and not self._proveedor_gratuito_autorizado(proveedor):
+            return False
+        clave = (
+            ""
+            if proveedor == "ollama"
+            else self._clave_para_proveedor(proveedor)
         )
-        self.configurar(
-            proveedor,
-            self.clave_alternativa,
-            proveedor_alternativo=None,
-        )
-        if self.cliente is None:
+        if proveedor != "ollama" and not clave:
+            return False
+        if not ai_provider_runtime.puede_intentar(proveedor):
+            return False
+        self.configurar(proveedor, clave or None, proveedor_alternativo=None)
+        return self.cliente is not None
+
+    def _activar_fallback(self, intentados=None):
+        intentados = set(intentados or ())
+        if self.proveedor:
+            intentados.add(self.proveedor)
+        orden = list(getattr(config, "PROVEEDORES_IA_PRIORIDAD", ()))
+        if config.PROVEEDOR_IA_ALTERNATIVO:
+            orden.append(config.PROVEEDOR_IA_ALTERNATIVO)
+        orden.append("ollama")
+        for proveedor in dict.fromkeys(orden):
+            if proveedor in intentados or proveedor == self.proveedor:
+                continue
+            if proveedor != "ollama" and not self._proveedor_gratuito_autorizado(
+                proveedor
+            ):
+                continue
+            clave = (
+                ""
+                if proveedor == "ollama"
+                else (
+                    self.clave_alternativa
+                    if proveedor == self.proveedor_alternativo
+                    and self.clave_alternativa
+                    else self._clave_para_proveedor(proveedor)
+                )
+            )
+            if proveedor != "ollama" and not clave:
+                continue
+            if not ai_provider_runtime.puede_intentar(proveedor):
+                continue
+            anterior = (
+                self.proveedor,
+                self.api_key,
+                self.modelo,
+                self.cliente,
+                self.proveedor_alternativo,
+                self.clave_alternativa,
+                self.ia_estado,
+                self.ia_error,
+            )
+            self.configurar(proveedor, clave or None, proveedor_alternativo=None)
+            if self.cliente is not None:
+                print(f"[ia:{proveedor}] Se habilitó el siguiente proveedor elegible.")
+                return True
             (
                 self.proveedor,
                 self.api_key,
@@ -1019,8 +1132,8 @@ class Cerebro:
                 self.ia_estado,
                 self.ia_error,
             ) = anterior
-            return False
-        return True
+            intentados.add(proveedor)
+        return False
 
 
 # ---------------------------------------------------------------------------

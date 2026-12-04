@@ -168,6 +168,18 @@ class Lanzador:
             config.ACTIVACION_APLAUSO,
             config.ACTIVACION_WAKE_WORD,
         ) = self._leer_seleccion()
+        (
+            config.PROVEEDORES_IA_PRIORIDAD,
+            config.PROVEEDORES_IA_GRATIS_CONFIRMADOS,
+            config.MODELO_OPENROUTER,
+            config.TIMEOUT_IA_SEG,
+        ) = self._leer_preferencias_proveedores()
+        if config.PROVEEDOR_IA in config.PROVEEDORES_IA_PRIORIDAD:
+            config.PROVEEDORES_IA_PRIORIDAD = [config.PROVEEDOR_IA] + [
+                proveedor
+                for proveedor in config.PROVEEDORES_IA_PRIORIDAD
+                if proveedor != config.PROVEEDOR_IA
+            ]
         palabra_activacion = voice.normalizar(
             str(self._palabra_activacion or "jarvis")
         ).strip()
@@ -286,10 +298,9 @@ class Lanzador:
         self.salida_var = tk.StringVar(value=self._etiqueta(self.salidas, salida))
         self.proveedores = {
             "Ollama (local)": "ollama",
-            "Gemini (rápido)": "gemini",
-            "OpenAI / ChatGPT": "openai",
-            "Groq": "groq",
-            "Cloudflare Workers AI": "cloudflare",
+            "Gemini Free": "gemini",
+            "Groq Free": "groq",
+            "OpenRouter Free": "openrouter",
         }
         self.proveedor_var = tk.StringVar(
             value=next((label for label, code in self.proveedores.items() if code == proveedor), "Gemini (rápido)")
@@ -1394,6 +1405,56 @@ class Lanzador:
         return max(minimo, min(maximo, valor))
 
     @staticmethod
+    def _leer_preferencias_proveedores():
+        from ai_provider_config import PROVEEDORES_IA_PRIORIZABLES
+
+        ruta = config.CARPETA_DATOS / "dispositivos_audio.json"
+        try:
+            datos = json.loads(ruta.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            datos = {}
+        except (OSError, ValueError) as error:
+            print(f"[ia] No pude leer la prioridad guardada: {error}")
+            datos = {}
+
+        prioridad = datos.get(
+            "proveedores_ia_prioridad", config.PROVEEDORES_IA_PRIORIDAD
+        )
+        if not isinstance(prioridad, list):
+            prioridad = list(config.PROVEEDORES_IA_PRIORIDAD)
+        prioridad = [
+            proveedor
+            for proveedor in dict.fromkeys(prioridad)
+            if proveedor in PROVEEDORES_IA_PRIORIZABLES
+        ]
+        prioridad.extend(
+            proveedor
+            for proveedor in PROVEEDORES_IA_PRIORIZABLES
+            if proveedor not in prioridad
+        )
+
+        confirmados = datos.get("proveedores_ia_gratis_confirmados", [])
+        if not isinstance(confirmados, list):
+            confirmados = []
+        confirmados = [
+            proveedor
+            for proveedor in dict.fromkeys(confirmados)
+            if proveedor in {"gemini", "groq"}
+        ]
+        modelo_openrouter = str(
+            datos.get("modelo_openrouter", config.MODELO_OPENROUTER)
+        ).strip()
+        if (
+            modelo_openrouter != "openrouter/free"
+            and not modelo_openrouter.endswith(":free")
+        ):
+            modelo_openrouter = "openrouter/free"
+        timeout = Lanzador._leer_preferencia_entera(
+            datos, "timeout_ia_seg", config.TIMEOUT_IA_SEG, 5, 120
+        )
+        return prioridad, confirmados, modelo_openrouter, timeout
+
+    @staticmethod
     def _validar_preferencia_entera(datos, clave, predeterminado, minimo, maximo):
         valor = datos.get(clave, predeterminado)
         if isinstance(valor, bool) or not isinstance(valor, int) or not minimo <= valor <= maximo:
@@ -1508,7 +1569,12 @@ class Lanzador:
         return (
             datos.get("microfono", config.MICROFONO),
             datos.get("salida", config.AUDIO_SALIDA),
-            datos.get("proveedor", config.PROVEEDOR_IA),
+            (
+                datos.get("proveedor", config.PROVEEDOR_IA)
+                if datos.get("proveedor", config.PROVEEDOR_IA)
+                in {"ollama", "gemini", "groq", "openrouter"}
+                else config.PROVEEDOR_IA
+            ),
             (
                 config.PROVEEDOR_TTS
                 if datos.get("tts_version", 0) < 2
@@ -1525,7 +1591,7 @@ class Lanzador:
             (
                 datos.get("proveedor_ia_alternativo", config.PROVEEDOR_IA_ALTERNATIVO)
                 if datos.get("proveedor_ia_alternativo", config.PROVEEDOR_IA_ALTERNATIVO)
-                in {"", "gemini", "openai", "groq", "cloudflare", "cursor"}
+                in {"", "gemini", "groq", "openrouter"}
                 else ""
             ),
             datos.get("ollama_host", config.OLLAMA_HOST),
@@ -1679,9 +1745,13 @@ class Lanzador:
                     "modelo_gemini": config.MODELO_GEMINI,
                     "modelo_openai": config.MODELO_OPENAI,
                     "modelo_groq_api": config.MODELO_GROQ_API,
+                    "modelo_openrouter": config.MODELO_OPENROUTER,
                     "modelo_cloudflare": config.MODELO_CLOUDFLARE,
                     "cloudflare_account_id": config.CLOUDFLARE_ACCOUNT_ID,
                     "proveedor_ia_alternativo": config.PROVEEDOR_IA_ALTERNATIVO,
+                    "proveedores_ia_prioridad": config.PROVEEDORES_IA_PRIORIDAD,
+                    "proveedores_ia_gratis_confirmados": config.PROVEEDORES_IA_GRATIS_CONFIRMADOS,
+                    "timeout_ia_seg": config.TIMEOUT_IA_SEG,
                     "ollama_host": config.OLLAMA_HOST,
                     "sherpa_model_dir": str(config.SHERPA_MODEL_DIR),
                     "idioma": config.IDIOMA,
@@ -1705,6 +1775,9 @@ class Lanzador:
         config.MICROFONO = microfono
         config.AUDIO_SALIDA = salida
         config.PROVEEDOR_IA = proveedor
+        config.PROVEEDORES_IA_PRIORIDAD = [proveedor] + [
+            item for item in config.PROVEEDORES_IA_PRIORIDAD if item != proveedor
+        ]
         config.PROVEEDOR_TTS = proveedor_tts
         config.ELEVENLABS_VOICE_ID = voice_id
         config.CARTESIA_VOICE_ID = cartesia_voice_id
@@ -4081,6 +4154,44 @@ class Lanzador:
             nombre: nombre in claves_mascaradas
             for nombre in ai_providers.PROVEEDORES
         }
+        import ai_provider_runtime
+
+        limites_gratis = {
+            "gemini": "Cuota gratuita variable por proyecto; verificar en AI Studio.",
+            "groq": "Límites gratuitos dependen del modelo y la cuenta.",
+            "openrouter": "Solo modelos :free; límite documentado de 20 solicitudes/min y 50/día.",
+            "ollama": "Local; sin cuota de API. Consumo sujeto a CPU/RAM/GPU.",
+        }
+        proveedores_ia = []
+        for prioridad, codigo in enumerate(config.PROVEEDORES_IA_PRIORIDAD, 1):
+            modelo = (
+                config.MODELO
+                if codigo == "ollama"
+                else ai_providers.obtener_modelo(codigo)
+            )
+            salud = ai_provider_runtime.estado_proveedor(codigo)
+            proveedores_ia.append(
+                {
+                    "id": codigo,
+                    "modelo": modelo,
+                    "prioridad": prioridad,
+                    "estado": salud["status"],
+                    "latencia_promedio_ms": salud["average_latency_ms"],
+                    "ultimo_uso": salud["last_used"],
+                    "errores": salud["errors"],
+                    "ultimo_error": salud["last_error"],
+                    "cooldown_seg": salud["cooldown_seconds"],
+                    "configurado": (
+                        codigo == "ollama"
+                        or claves_guardadas.get(codigo, False)
+                    ),
+                    "confirmado_gratis": (
+                        codigo not in {"gemini", "groq"}
+                        or codigo in config.PROVEEDORES_IA_GRATIS_CONFIRMADOS
+                    ),
+                    "limites": limites_gratis[codigo],
+                }
+            )
         microfono_configurado = config.MICROFONO
         if microfono_configurado in (None, ""):
             microfono_configurado = voice.Oido._elegir_microfono_con(sd)
@@ -4133,9 +4244,14 @@ class Lanzador:
             "modelo_openai": config.MODELO_OPENAI,
             "modelo_cursor": config.MODELO_CURSOR,
             "modelo_groq_api": config.MODELO_GROQ_API,
+            "modelo_openrouter": config.MODELO_OPENROUTER,
             "modelo_cloudflare": config.MODELO_CLOUDFLARE,
             "cloudflare_account_id": config.CLOUDFLARE_ACCOUNT_ID,
             "modelos_ia": config.MODELOS_IA,
+            "proveedores_ia_prioridad": config.PROVEEDORES_IA_PRIORIDAD,
+            "proveedores_ia_gratis_confirmados": config.PROVEEDORES_IA_GRATIS_CONFIRMADOS,
+            "timeout_ia_seg": config.TIMEOUT_IA_SEG,
+            "proveedores_ia": proveedores_ia,
             "ollama_host": config.OLLAMA_HOST,
             "sherpa_model_dir": str(config.SHERPA_MODEL_DIR),
             "idioma": config.IDIOMA,
@@ -4155,20 +4271,46 @@ class Lanzador:
             "activacion_wake_word": config.ACTIVACION_WAKE_WORD,
             "wake_word_model_instalado": wake_word.modelo_instalado(),
             "ensemble_proveedores_activos": [
-                p for p in ai_providers.PROVEEDORES
-                if self._clave_guardada_o_entorno(p)
-                and (p != "cloudflare" or config.CLOUDFLARE_ACCOUNT_ID)
+                p
+                for p in config.PROVEEDORES_IA_PRIORIDAD
+                if p == "ollama"
+                or (
+                    p in ai_providers.PROVEEDORES
+                    and self._clave_guardada_o_entorno(p)
+                    and (
+                        p not in {"gemini", "groq"}
+                        or p in config.PROVEEDORES_IA_GRATIS_CONFIRMADOS
+                    )
+                )
             ],
         }
 
     def _probar_ia_hud(self, comparar=False):
+        from ai_provider_config import (
+            PROVEEDORES_IA_CONFIRMACION_GRATUITA,
+            PROVEEDORES_IA_GRATUITOS,
+        )
+
         proveedores = (
-            list(ai_providers.PROVEEDORES)
+            list(config.PROVEEDORES_IA_PRIORIDAD)
             if comparar
             else [config.PROVEEDOR_IA]
         )
         resultados = []
         for proveedor in proveedores:
+            if proveedor != "ollama" and proveedor not in PROVEEDORES_IA_GRATUITOS:
+                continue
+            if (
+                proveedor in PROVEEDORES_IA_CONFIRMACION_GRATUITA
+                and proveedor not in config.PROVEEDORES_IA_GRATIS_CONFIRMADOS
+            ):
+                resultados.append({
+                    "proveedor": proveedor,
+                    "modelo": ai_providers.obtener_modelo(proveedor),
+                    "estado": "requiere_confirmacion",
+                    "error": "Confirmá que tu cuenta usa el nivel gratuito antes de probarla.",
+                })
+                continue
             if proveedor == "ollama":
                 inicio = time.perf_counter()
                 try:
@@ -4225,7 +4367,12 @@ class Lanzador:
                 })
                 continue
             try:
-                tiempo_ms = ai_providers.probar_conexion(proveedor, clave, modelo)
+                tiempo_ms = ai_providers.probar_conexion(
+                    proveedor,
+                    clave,
+                    modelo,
+                    timeout=config.TIMEOUT_IA_SEG,
+                )
             except Exception as error:
                 resultados.append({
                     "proveedor": proveedor,
@@ -4257,8 +4404,31 @@ class Lanzador:
             "resultados": resultados,
             "nota": (
                 "Cada proveedor recibió el mismo mensaje breve. La latencia es de ida y vuelta "
-                "e incluye red y generación; puede generar consumo de API."
+                "e incluye red y generación. Se prueban solo proveedores locales o gratuitos "
+                "y puede consumir cuota gratuita."
             ),
+        }
+
+    def _actualizar_catalogo_gratis_hud(self):
+        modelos = ai_providers.actualizar_modelos_openrouter_gratuitos(
+            timeout=min(config.TIMEOUT_IA_SEG, 15)
+        )
+        modelos_con_herramientas = [
+            modelo["id"] for modelo in modelos if modelo["tools"]
+        ]
+        config.MODELOS_IA["openrouter"] = tuple(
+            dict.fromkeys(["openrouter/free", *modelos_con_herramientas])
+        )
+        return {
+            "modelos": [
+                {"id": "openrouter/free", "tools": True, "selector": True},
+                *[
+                    {**modelo, "selector": bool(modelo["tools"])}
+                    for modelo in modelos
+                ],
+            ],
+            "actualizado": datetime.now().astimezone().isoformat(timespec="seconds"),
+            "nota": "Solo se incluyen modelos con precio de entrada y salida igual a cero.",
         }
 
     def _guardar_configuracion_hud(self, datos):

@@ -12,6 +12,9 @@ class Proveedor:
     base_url: str | None = None
     limite_tokens: str = "max_completion_tokens"
     streaming_texto: bool = True
+    free_tier: bool = False
+    requiere_confirmacion_gratuita: bool = False
+    herramientas: bool = True
 
 
 PROVEEDORES = {
@@ -21,6 +24,8 @@ PROVEEDORES = {
         "MODELO_GEMINI",
         "https://generativelanguage.googleapis.com/v1beta/openai/",
         "max_tokens",
+        free_tier=True,
+        requiere_confirmacion_gratuita=True,
     ),
     "openai": Proveedor(
         "OpenAI",
@@ -33,6 +38,16 @@ PROVEEDORES = {
         "MODELO_GROQ_API",
         "https://api.groq.com/openai/v1",
         "max_tokens",
+        free_tier=True,
+        requiere_confirmacion_gratuita=True,
+    ),
+    "openrouter": Proveedor(
+        "OpenRouter Free",
+        "OPENROUTER_API_KEY",
+        "MODELO_OPENROUTER",
+        "https://openrouter.ai/api/v1",
+        "max_tokens",
+        free_tier=True,
     ),
     "cloudflare": Proveedor(
         "Cloudflare Workers AI",
@@ -49,6 +64,10 @@ PROVEEDORES = {
         "max_tokens",
     ),
 }
+
+PROVEEDORES_IA_GRATUITOS = ("gemini", "groq", "openrouter")
+PROVEEDORES_IA_CONFIRMACION_GRATUITA = ("gemini", "groq")
+PROVEEDORES_IA_PRIORIZABLES = (*PROVEEDORES_IA_GRATUITOS, "ollama")
 
 
 def obtener_modelo(proveedor):

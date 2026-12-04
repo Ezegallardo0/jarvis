@@ -1,16 +1,21 @@
 """Selección de proveedores habilitados para el modo ensemble."""
 import config
 
-from ai_provider_config import PROVEEDORES
+from ai_provider_config import PROVEEDORES, PROVEEDORES_IA_GRATUITOS
 
 
 def proveedores_configurados(obtener_clave_fn):
     """Devuelve proveedores con API key disponible en orden de prioridad."""
     principal = config.PROVEEDOR_IA
-    orden = [principal] + [p for p in PROVEEDORES if p != principal]
+    orden = [principal] + [p for p in PROVEEDORES_IA_GRATUITOS if p != principal]
     resultado = []
     for codigo in orden:
-        if codigo not in PROVEEDORES:
+        if codigo not in PROVEEDORES or codigo not in PROVEEDORES_IA_GRATUITOS:
+            continue
+        if (
+            PROVEEDORES[codigo].requiere_confirmacion_gratuita
+            and codigo not in config.PROVEEDORES_IA_GRATIS_CONFIRMADOS
+        ):
             continue
         try:
             clave = obtener_clave_fn(codigo)
@@ -24,9 +29,7 @@ def proveedores_configurados(obtener_clave_fn):
 def ensemble_activo(obtener_clave_fn):
     """Devuelve si corresponde activar ensemble y los proveedores disponibles."""
     modo = getattr(config, "MODO_ENSEMBLE", "auto").lower()
-    if modo == "off":
+    if modo != "on":
         return False, []
     activos = proveedores_configurados(obtener_clave_fn)
-    if modo == "on":
-        return len(activos) >= 1, activos
     return len(activos) >= 2, activos
