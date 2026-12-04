@@ -1,7 +1,9 @@
 """Validación y extracción local de texto/metadatos desde archivos adjuntos."""
 from dataclasses import dataclass
 import io
+import ipaddress
 import re
+from urllib.parse import urlparse
 import stat
 import warnings
 import zipfile
@@ -530,6 +532,10 @@ def extraer_archivo(nombre, datos):
 
 def analizar_imagen(datos, pregunta="Describí brevemente esta imagen."):
     """Analiza una imagen del usuario con el modelo visual local de Ollama."""
+    if not ollama_es_local():
+        raise FormatoNoCompatible(
+            "El host Ollama configurado no es local; por privacidad no envié la imagen."
+        )
     try:
         import ollama
     except ImportError as error:
@@ -558,6 +564,19 @@ def analizar_imagen(datos, pregunta="Describí brevemente esta imagen."):
     if not texto:
         raise RuntimeError("El modelo de visión no devolvió una descripción.")
     return texto
+
+
+def ollama_es_local():
+    """Evita enviar imágenes a un servidor Ollama que no sea loopback."""
+    host = urlparse(str(config.OLLAMA_HOST)).hostname
+    if not host:
+        return False
+    if host.casefold().rstrip(".") == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
 
 
 def _extraer_imagen_por_datos(datos):

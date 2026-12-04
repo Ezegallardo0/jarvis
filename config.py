@@ -11,12 +11,14 @@ NOMBRE_USUARIO = ""
 
 # Palabras que activan al asistente.
 PALABRAS_ACTIVACION = ["jarvis", "yarvis", "jarbis", "charvis", "jarvi"]
+ACTIVACION_APLAUSO = False
+ACTIVACION_WAKE_WORD = False
 
 # --- Cerebro (Ollama) ---
 OLLAMA_HOST = "http://localhost:11434"
 # Con poca RAM/sin GPU probá "qwen2.5:3b". Con buena GPU, "qwen2.5:14b".
 MODELO = "qwen2.5:3b"
-PROVEEDOR_IA = os.environ.get("JARVIS_AI_PROVIDER", "gemini").lower()
+PROVEEDOR_IA = os.environ.get("JARVIS_AI_PROVIDER", "ollama").lower()
 MODELO_GEMINI = "gemini-1.5-flash"
 MODELO_OPENAI = "gpt-4o-mini"
 LIVE_VOICE_PROVIDER = os.environ.get("JARVIS_LIVE_PROVIDER", "gemini").lower()
@@ -59,7 +61,7 @@ MODELOS_IA = {
 # --- Voz ---
 USAR_VOZ = True            # main.py --texto lo pone en False
 VOZ_SILENCIADA = False     # modo silencio: conserva el micrófono, desactiva las respuestas habladas
-PROVEEDOR_TTS = os.environ.get("JARVIS_TTS_PROVIDER", "cartesia").lower()
+PROVEEDOR_TTS = os.environ.get("JARVIS_TTS_PROVIDER", "piper").lower()
 ELEVENLABS_VOICE_ID = os.environ.get(
     "ELEVENLABS_VOICE_ID", "wBXNqKUATyqu0RtYt25i"
 ).strip()
@@ -68,7 +70,8 @@ VOLUMEN_VOZ = 100
 VELOCIDAD_VOZ = 100
 PIPER_MODELO_VOZ = "es_MX-claude-high"
 IDIOMA = "es"
-VENTANA_CONVERSACION_SEG = 6   # tras responder, escucha seguimiento sin decir "Jarvis"
+VENTANA_CONVERSACION_SEG = 30  # tiempo sin voz antes de volver a esperar la palabra activadora
+SILENCIO_FIN_INTERVENCION_MS = 1000
 INICIO_AUTOMATICO = False
 MICROFONO = ""             # vacío = predeterminado; también acepta parte del nombre o índice
 MICROFONO_SENSIBILIDAD = 60
@@ -101,6 +104,12 @@ SHERPA_MODEL_DIR = Path(
     os.environ.get(
         "JARVIS_SHERPA_MODEL_DIR",
         str(CARPETA_MODELOS / SHERPA_MODEL_NAME),
+    )
+).expanduser()
+WAKE_WORD_MODEL_DIR = Path(
+    os.environ.get(
+        "JARVIS_WAKE_WORD_MODEL_DIR",
+        str(CARPETA_MODELOS / "sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20"),
     )
 ).expanduser()
 SHERPA_NUM_THREADS = 2

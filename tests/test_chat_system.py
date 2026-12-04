@@ -61,6 +61,48 @@ class ChatStoreTests(unittest.TestCase):
         )
         self.assertEqual(actualizado["contenido"], "Hola")
 
+    def test_adjuntos_se_asocian_al_mensaje_y_sobreviven_a_reiniciar(self):
+        chat = self.store.crear()
+        mensaje = self.store.agregar_mensaje(chat["id"], "user", "¿Qué aparece?")
+        esperado = [{
+            "nombre": "captura.png",
+            "archivo": "adjunto_0123456789abcdef_captura.png",
+            "tipo_mime": "image/png",
+            "tamano_bytes": 128,
+        }]
+
+        self.store.agregar_adjuntos(chat["id"], mensaje["id"], esperado)
+        recuperado = chat_system.ChatStore(self.store.db_path).obtener(chat["id"])
+
+        self.assertEqual(recuperado["mensajes"][0]["adjuntos"], esperado)
+        self.assertEqual(
+            self.store.obtener_adjunto(esperado[0]["archivo"]),
+            esperado[0],
+        )
+
+    def test_adjuntos_rechazan_rutas_y_mensajes_de_otro_chat(self):
+        chat = self.store.crear()
+        otro_chat = self.store.crear()
+        mensaje = self.store.agregar_mensaje(chat["id"], "user", "Imagen")
+        metadatos = [{
+            "nombre": "captura.png",
+            "archivo": "..\\fuera.png",
+            "tipo_mime": "image/png",
+            "tamano_bytes": 128,
+        }]
+
+        with self.assertRaises(ValueError):
+            self.store.agregar_adjuntos(chat["id"], mensaje["id"], metadatos)
+        with self.assertRaises(ValueError):
+            self.store.agregar_adjuntos(
+                otro_chat["id"],
+                mensaje["id"],
+                [{
+                    **metadatos[0],
+                    "archivo": "adjunto_0123456789abcdef_captura.png",
+                }],
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

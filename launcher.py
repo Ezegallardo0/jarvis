@@ -42,6 +42,7 @@ import preferencias_usuario
 import sounddevice as sd
 import ui
 import voice
+from voice_state import VoiceStateMachine
 
 try:  # registra las herramientas de Spotify (la librería spotipy se carga recién al usarlas)
     import spotyfyTools
@@ -83,6 +84,7 @@ class Lanzador:
         raiz.protocol("WM_DELETE_WINDOW", self.cerrar)
         self.cerrando = threading.Event()
         self.pedidos = queue.Queue()
+        self._pedidos_prioritarios = queue.Queue()
         self.chat_store = chat_system.ChatStore()
         import agent_system
         self.agent_store = agent_system.obtener_store()
@@ -101,6 +103,7 @@ class Lanzador:
         self._modo_antes_pausa = "voz"
         self._live_cancelar_generacion = threading.Event()
         self.bus = ui.Bus()
+        self._voice_state = VoiceStateMachine()
         self.hud_servidor = None
         self._hud_visto = False
         self._hud_ausente = None
@@ -159,7 +162,20 @@ class Lanzador:
             config.CARTESIA_VOICE_ID,
             config.MICROFONO_SENSIBILIDAD,
             config.INICIO_AUTOMATICO,
+            config.VENTANA_CONVERSACION_SEG,
+            config.SILENCIO_FIN_INTERVENCION_MS,
+            self._palabra_activacion,
+            config.ACTIVACION_APLAUSO,
+            config.ACTIVACION_WAKE_WORD,
         ) = self._leer_seleccion()
+        palabra_activacion = voice.normalizar(
+            str(self._palabra_activacion or "jarvis")
+        ).strip()
+        config.PALABRAS_ACTIVACION = [palabra_activacion] + [
+            palabra
+            for palabra in config.PALABRAS_ACTIVACION
+            if voice.normalizar(palabra).strip() != palabra_activacion
+        ]
         try:
             config.GITHUB_TOKEN = self._clave_guardada_o_entorno("github")
             self.cartesia_api_key = self._clave_guardada_o_entorno("cartesia")
@@ -1422,6 +1438,11 @@ class Lanzador:
                 config.CARTESIA_VOICE_ID,
                 config.MICROFONO_SENSIBILIDAD,
                 config.INICIO_AUTOMATICO,
+                config.VENTANA_CONVERSACION_SEG,
+                config.SILENCIO_FIN_INTERVENCION_MS,
+                config.PALABRAS_ACTIVACION[0] if config.PALABRAS_ACTIVACION else "jarvis",
+                config.ACTIVACION_APLAUSO,
+                config.ACTIVACION_WAKE_WORD,
             )
         except (OSError, ValueError) as error:
             messagebox.showerror("Configuración de audio", f"No pude leer la selección guardada:\n{error}")
@@ -1454,6 +1475,11 @@ class Lanzador:
                 config.CARTESIA_VOICE_ID,
                 config.MICROFONO_SENSIBILIDAD,
                 config.INICIO_AUTOMATICO,
+                config.VENTANA_CONVERSACION_SEG,
+                config.SILENCIO_FIN_INTERVENCION_MS,
+                config.PALABRAS_ACTIVACION[0] if config.PALABRAS_ACTIVACION else "jarvis",
+                config.ACTIVACION_APLAUSO,
+                config.ACTIVACION_WAKE_WORD,
             )
         modelos_rotos = {
             "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3.6-flash",
@@ -1540,6 +1566,40 @@ class Lanzador:
                 datos.get("inicio_automatico")
                 if isinstance(datos.get("inicio_automatico"), bool)
                 else config.INICIO_AUTOMATICO
+            ),
+            Lanzador._leer_preferencia_entera(
+                datos,
+                "ventana_conversacion_seg",
+                config.VENTANA_CONVERSACION_SEG,
+                0,
+                120,
+            ),
+            Lanzador._leer_preferencia_entera(
+                datos,
+                "silencio_fin_intervencion_ms",
+                config.SILENCIO_FIN_INTERVENCION_MS,
+                400,
+                2500,
+            ),
+            voice.normalizar(
+                str(
+                    datos.get(
+                        "palabra_activacion",
+                        config.PALABRAS_ACTIVACION[0]
+                        if config.PALABRAS_ACTIVACION
+                        else "jarvis",
+                    )
+                )
+            ).strip(),
+            (
+                datos.get("activacion_aplauso")
+                if isinstance(datos.get("activacion_aplauso"), bool)
+                else config.ACTIVACION_APLAUSO
+            ),
+            (
+                datos.get("activacion_wake_word")
+                if isinstance(datos.get("activacion_wake_word"), bool)
+                else config.ACTIVACION_WAKE_WORD
             ),
         )
 
@@ -1633,6 +1693,8 @@ class Lanzador:
                     "velocidad_voz": config.VELOCIDAD_VOZ,
                     "volumen_efectos": config.VOLUMEN_EFECTOS,
                     "tema_hud": config.TEMA_HUD,
+                    "activacion_aplauso": config.ACTIVACION_APLAUSO,
+                    "activacion_wake_word": config.ACTIVACION_WAKE_WORD,
                 },
                 ensure_ascii=False,
                 indent=2,
@@ -1931,7 +1993,13 @@ class Lanzador:
         self.raiz.after(70, self._animar_nucleo)
 
     def _agregar_mensaje(
-        self, quien, texto, solicitud_id=None, error=False, chat_id=None
+        self,
+        quien,
+        texto,
+        solicitud_id=None,
+        error=False,
+        chat_id=None,
+        adjuntos=None,
     ):
         self.bus.publish(
             "msg",
@@ -1941,6 +2009,7 @@ class Lanzador:
             solicitud_id=solicitud_id,
             error=error,
             chat_id=chat_id,
+            adjuntos=adjuntos or [],
         )
 
     def _preparar_contexto_chat(self, cerebro, chat_id):
@@ -1979,18 +2048,71 @@ class Lanzador:
     def _estado(self, texto, solicitud_id=None):
         bajo = texto.lower()
         if "error" in bajo or "no pude" in bajo or "no respondió" in bajo:
-            valor = "error"
+            self.bus.publish(
+                "estado",
+                valor="error",
+                texto=texto,
+                solicitud_id=solicitud_id,
+                voice_state=self._estado_voz_actual()["state"],
+            )
+            return
         elif "procesando" in bajo:
-            valor = "pensando"
+            estado_voz = "PROCESSING"
         elif "respondiendo" in bajo or "recibiendo respuesta" in bajo:
-            valor = "respondiendo"
+            estado_voz = "PROCESSING"
         elif "escuch" in bajo:
-            valor = "escuchando"
+            estado_voz = (
+                "STANDBY" if getattr(self, "modo", None) == "espera" else "LISTENING"
+            )
         else:
-            valor = "espera"
-        self.bus.publish(
-            "estado", valor=valor, texto=texto, solicitud_id=solicitud_id
+            estado_voz = self._estado_voz_actual()["state"]
+        self._transicionar_estado_voz(
+            estado_voz, texto, solicitud_id=solicitud_id
         )
+
+    def _transicionar_estado_voz(self, estado, texto="", solicitud_id=None):
+        maquina = getattr(self, "_voice_state", None)
+        if maquina is None:
+            maquina = self._voice_state = VoiceStateMachine()
+        try:
+            snapshot = maquina.transition(estado)
+        except ValueError as error:
+            print(f"[voice-state] No se aplicó la transición solicitada: {error}")
+            return maquina.snapshot()
+        valores_hud = {
+            "STANDBY": "espera",
+            "LISTENING": "escuchando",
+            "PROCESSING": "pensando",
+            "SPEAKING": "hablando",
+            "INTERRUPTED": "interrumpido",
+            "PAUSED": "pausado",
+            "STOPPING": "detenido",
+            "DISCONNECTED": "desconectado",
+        }
+        if snapshot["changed"]:
+            self.bus.publish(
+                "voice_state",
+                state=snapshot["state"],
+                sequence=snapshot["sequence"],
+                changed_at=snapshot["changed_at"],
+            )
+        self.bus.publish(
+            "estado",
+            valor=valores_hud[snapshot["state"]],
+            texto=texto,
+            voice_state=snapshot["state"],
+            sequence=snapshot["sequence"],
+            solicitud_id=solicitud_id,
+        )
+        return snapshot
+
+    def _estado_voz_actual(self):
+        maquina = getattr(self, "_voice_state", None)
+        if maquina is None:
+            maquina = self._voice_state = VoiceStateMachine()
+        snapshot = maquina.snapshot()
+        snapshot.pop("changed", None)
+        return snapshot
 
     def _encolar_pedido(
         self,
@@ -1999,6 +2121,8 @@ class Lanzador:
         contexto_archivos=None,
         solicitud_id=None,
         chat_id=None,
+        prioridad=False,
+        adjuntos=None,
     ):
         texto = str(texto or "").strip()
         if not texto:
@@ -2037,10 +2161,34 @@ class Lanzador:
             if not self._pedido_en_curso:
                 tools.reiniciar_detencion()
             self._respuesta_lista.clear()
-            self.pedidos.put(
-                (texto, origen, contexto_archivos, solicitud_id, chat_id)
+            cola = (
+                self._cola_pedidos_prioritaria()
+                if prioridad
+                else self.pedidos
             )
+            solicitud = (texto, origen, contexto_archivos, solicitud_id, chat_id)
+            if adjuntos:
+                solicitud += (adjuntos,)
+            cola.put(solicitud)
         return True
+
+    def _cola_pedidos_prioritaria(self):
+        cola = getattr(self, "_pedidos_prioritarios", None)
+        if cola is None:
+            cola = self._pedidos_prioritarios = queue.Queue()
+        return cola
+
+    def _hay_pedidos_pendientes(self):
+        return not self.pedidos.empty() or not self._cola_pedidos_prioritaria().empty()
+
+    def _tomar_pedido_pendiente(self):
+        try:
+            return self._cola_pedidos_prioritaria().get_nowait()
+        except queue.Empty:
+            try:
+                return self.pedidos.get_nowait()
+            except queue.Empty:
+                return None
 
     def _marcar_solicitud_procesando(self, solicitud_id, origen, texto):
         import core_engine
@@ -2318,6 +2466,9 @@ class Lanzador:
                 from sherpa_stt import SherpaSTTError
 
                 self.oido = None
+                self._transicionar_estado_voz(
+                    "DISCONNECTED", "Micrófono o reconocimiento no disponible."
+                )
                 self._agregar_mensaje(
                     config.NOMBRE,
                     f"No pude iniciar el micrófono o el reconocimiento local: {error}. "
@@ -2358,6 +2509,12 @@ class Lanzador:
                 self._publicar_info()
                 self._estado("En segundo plano. Di “Jarvis” para activarme.")
                 self._iniciar_escucha(oido)
+                self._transicionar_estado_voz(
+                    "STANDBY" if self.modo == "espera" else "LISTENING",
+                    "Esperando la palabra de activación."
+                    if self.modo == "espera"
+                    else "Micrófono activo.",
+                )
                 return
             if oido is not None and self.ia_estado == "error":
                 self._agregar_mensaje(
@@ -2379,10 +2536,10 @@ class Lanzador:
                 if self.ia_estado == "error":
                     saludo += (
                         "El Core local está activo, pero la IA no está disponible. "
-                        "Puedo atender comandos locales reconocidos. ¿Qué necesitás?"
+                        "Puedo atender comandos locales reconocidos."
                     )
                 else:
-                    saludo += "Ya estoy en línea y te escucho. ¿Qué necesitás?"
+                    saludo += "Ya estoy en línea."
                 self._agregar_mensaje(config.NOMBRE, saludo)
                 error_voz = self._hablar(saludo)
                 if error_voz:
@@ -2397,8 +2554,8 @@ class Lanzador:
 
         while not self.cerrando.is_set() and self.asistente_activo:
             with self._pedidos_lock:
-                try:
-                    solicitud = self.pedidos.get_nowait()
+                solicitud = self._tomar_pedido_pendiente()
+                if solicitud is not None:
                     pedido, origen = solicitud[:2]
                     contexto_archivos = (
                         solicitud[2] if len(solicitud) > 2 else None
@@ -2410,16 +2567,20 @@ class Lanzador:
                         if len(solicitud) > 4
                         else getattr(self, "active_chat_id", None)
                     )
+                    adjuntos_solicitud = (
+                        solicitud[5] if len(solicitud) > 5 else []
+                    )
                     solicitud_aceptada = self._marcar_solicitud_procesando(
                         solicitud_id, origen, pedido
                     )
-                except queue.Empty:
+                else:
                     pedido = origen = None
                     contexto_archivos = None
                     solicitud_id = None
                     chat_id = None
+                    adjuntos_solicitud = []
                     solicitud_aceptada = False
-                else:
+                if solicitud is not None:
                     if solicitud_aceptada:
                         self._pedido_en_curso = True
                         tools.reiniciar_detencion()
@@ -2432,7 +2593,15 @@ class Lanzador:
             if chat_id:
                 try:
                     self._preparar_contexto_chat(cerebro, chat_id)
-                    self.chat_store.agregar_mensaje(chat_id, "user", pedido)
+                    mensaje_usuario = self.chat_store.agregar_mensaje(
+                        chat_id, "user", pedido
+                    )
+                    if adjuntos_solicitud:
+                        self.chat_store.agregar_adjuntos(
+                            chat_id,
+                            mensaje_usuario["id"],
+                            adjuntos_solicitud,
+                        )
                 except Exception as error:
                     print(f"[chats] No pude preparar o guardar el contexto: {error}")
                     self._estado(
@@ -2445,6 +2614,7 @@ class Lanzador:
                     pedido,
                     solicitud_id=solicitud_id,
                     chat_id=chat_id,
+                    adjuntos=adjuntos_solicitud,
                 )
             accion_confirmada = self._consumir_accion_pendiente(
                 pedido, chat_id
@@ -2465,7 +2635,7 @@ class Lanzador:
                     self._hablar(respuesta_modo)
                 with self._pedidos_lock:
                     self._pedido_en_curso = False
-                    if self.pedidos.empty():
+                    if not self._hay_pedidos_pendientes():
                         self._respuesta_lista.set()
                 self.bus.publish("detencion", activa=False, pendientes=0)
                 self._finalizar_solicitud(solicitud_id)
@@ -2494,50 +2664,70 @@ class Lanzador:
                             )
                         respuesta_local = True
                     elif contexto_archivos is not None:
-                        responder_archivos = getattr(
-                            cerebro, "responder_sobre_archivos", None
-                        )
-                        if not callable(responder_archivos):
-                            raise RuntimeError(
-                                "El motor de conversación no admite análisis de adjuntos."
+                        errores_vision = [
+                            str(adjunto.get("vision_error", "")).strip()
+                            for adjunto in adjuntos_solicitud
+                            if str(adjunto.get("vision_error", "")).strip()
+                        ]
+                        if errores_vision:
+                            respuesta_local = True
+                            respuesta = (
+                                "Guardé el archivo en esta conversación, pero no pude "
+                                "analizar visualmente la imagen con el modelo local. "
+                                f"{errores_vision[0]} "
+                                "No envié los archivos ni su contenido a un proveedor "
+                                "externo. Revisá que Ollama esté activo y que el modelo "
+                                f"de visión configurado ({config.MODELO_VISION}) admita "
+                                "imágenes. Podés usar qwen2.5vl:3b u otro modelo local "
+                                "compatible y volver a adjuntar la imagen."
                             )
-                        proveedor_actual = config.PROVEEDOR_IA
-                        proveedor_alternativo = (
-                            config.PROVEEDOR_IA_ALTERNATIVO or None
-                        )
-                        clave_actual = self._clave_para_core(proveedor_actual)
-                        clave_alternativa = (
-                            self._clave_para_core(proveedor_alternativo)
-                            if proveedor_alternativo
-                            else None
-                        )
-                        self._configurar_cerebro(
-                            cerebro,
-                            proveedor_actual,
-                            clave_actual,
-                            proveedor_alternativo,
-                            clave_alternativa,
-                        )
-                        proveedor_solicitud = (
-                            getattr(cerebro, "proveedor", None)
-                            or getattr(cerebro, "proveedor_principal", None)
-                            or proveedor_actual
-                        )
-                        modelo_solicitud = getattr(cerebro, "modelo", None) or (
-                            config.MODELO
-                            if proveedor_solicitud == "ollama"
-                            else ai_providers.obtener_modelo(proveedor_solicitud)
-                        )
-                        print(
-                            f"[chat] Procesando {solicitud_id or 'adjunto'} con "
-                            f"proveedor={proveedor_solicitud}, modelo={modelo_solicitud}."
-                        )
-                        with core_engine.contexto_solicitud(
-                            solicitud_id, origen, pedido, chat_id
-                        ):
-                            respuesta = responder_archivos(
-                                pedido, contexto_archivos
+                            responder_archivos = None
+                        else:
+                            responder_archivos = getattr(
+                                cerebro, "responder_sobre_archivos", None
                             )
+                        if not errores_vision:
+                            if not callable(responder_archivos):
+                                raise RuntimeError(
+                                    "El motor de conversación no admite análisis de adjuntos."
+                                )
+                            proveedor_actual = config.PROVEEDOR_IA
+                            proveedor_alternativo = (
+                                config.PROVEEDOR_IA_ALTERNATIVO or None
+                            )
+                            clave_actual = self._clave_para_core(proveedor_actual)
+                            clave_alternativa = (
+                                self._clave_para_core(proveedor_alternativo)
+                                if proveedor_alternativo
+                                else None
+                            )
+                            self._configurar_cerebro(
+                                cerebro,
+                                proveedor_actual,
+                                clave_actual,
+                                proveedor_alternativo,
+                                clave_alternativa,
+                            )
+                            proveedor_solicitud = (
+                                getattr(cerebro, "proveedor", None)
+                                or getattr(cerebro, "proveedor_principal", None)
+                                or proveedor_actual
+                            )
+                            modelo_solicitud = getattr(cerebro, "modelo", None) or (
+                                config.MODELO
+                                if proveedor_solicitud == "ollama"
+                                else ai_providers.obtener_modelo(proveedor_solicitud)
+                            )
+                            print(
+                                f"[chat] Procesando {solicitud_id or 'adjunto'} con "
+                                f"proveedor={proveedor_solicitud}, modelo={modelo_solicitud}."
+                            )
+                            with core_engine.contexto_solicitud(
+                                solicitud_id, origen, pedido, chat_id
+                            ):
+                                respuesta = responder_archivos(
+                                    pedido, contexto_archivos
+                                )
                     else:
                         with core_engine.contexto_solicitud(
                             solicitud_id, origen, pedido, chat_id
@@ -2690,7 +2880,7 @@ class Lanzador:
                 )
                 with self._pedidos_lock:
                     self._pedido_en_curso = False
-                    if self.pedidos.empty():
+                    if not self._hay_pedidos_pendientes():
                         self._respuesta_lista.set()
                 self.bus.publish("detencion", activa=False, pendientes=0)
 
@@ -2788,6 +2978,49 @@ class Lanzador:
             )
         return respuesta
 
+    def _seleccionar_modelo_ollama_hud(self, modelo):
+        import ollama_manager
+
+        modelo = ollama_manager.validar_nombre_modelo(modelo)
+        manager = ollama_manager.obtener_manager()
+        if not any(item["name"] == modelo for item in manager.listar_modelos()):
+            raise ValueError(f"El modelo «{modelo}» no está instalado en Ollama.")
+
+        with self._cerebro_lock:
+            ruta = config.CARPETA_DATOS / "dispositivos_audio.json"
+            datos = {}
+            if ruta.is_file():
+                datos = json.loads(ruta.read_text(encoding="utf-8"))
+                if not isinstance(datos, dict):
+                    raise ValueError("La configuración local de Jarvis no es válida.")
+            datos["modelo_ollama"] = modelo
+            config.CARPETA_DATOS.mkdir(parents=True, exist_ok=True)
+            temporal = ruta.with_suffix(".tmp")
+            temporal.write_text(
+                json.dumps(datos, ensure_ascii=False, indent=2),
+                encoding="utf-8",
+            )
+            temporal.replace(ruta)
+            anterior = config.MODELO
+            config.MODELO = modelo
+
+        advertencia = ""
+        if anterior and anterior != modelo:
+            try:
+                manager.descargar_de_memoria(anterior)
+            except ValueError:
+                pass
+            except Exception:
+                advertencia = (
+                    "El modelo anterior quedó seleccionado para descarga, "
+                    "pero Ollama no confirmó que se liberó."
+                )
+        return {
+            "model": modelo,
+            "previous_model": anterior,
+            "warning": advertencia,
+        }
+
     def _hablar(self, texto, al_interrumpir=None):
         if config.VOZ_SILENCIADA:
             return None
@@ -2805,9 +3038,14 @@ class Lanzador:
                 ).is_set()
             ):
                 return None
-            self.bus.publish("estado", valor="hablando", texto="Respondiendo…")
+            self._transicionar_estado_voz("SPEAKING", "JARVIS está hablando.")
+            callback_interrupcion = None
             if oido:
                 oido.pausar_escucha.set()
+                callback_interrupcion = lambda: self._transicionar_estado_voz(
+                    "INTERRUPTED", "Interrupción detectada; escuchando."
+                )
+                oido.on_interruption = callback_interrupcion
             try:
                 if oido:
                     with oido.bloqueo_audio:
@@ -2826,6 +3064,10 @@ class Lanzador:
                         cartesia_voice_id=config.CARTESIA_VOICE_ID,
                     )
                 if isinstance(resultado, voice.InterrupcionVoz):
+                    if self._estado_voz_actual()["state"] != "INTERRUPTED":
+                        self._transicionar_estado_voz(
+                            "INTERRUPTED", "Interrupción detectada; escuchando."
+                        )
                     if al_interrumpir:
                         al_interrumpir()
                     pedido = resultado.texto.strip()
@@ -2837,6 +3079,7 @@ class Lanzador:
                             solicitud_id=getattr(
                                 oido, "ultima_transcripcion_id", None
                             ),
+                            prioridad=True,
                         )
                     elif not self.cerrando.is_set():
                         self._estado("Te escuché, pero no pude reconocer lo que dijiste.")
@@ -2845,29 +3088,33 @@ class Lanzador:
             finally:
                 if (
                     oido
+                    and getattr(oido, "on_interruption", None)
+                    is callback_interrupcion
+                ):
+                    oido.on_interruption = None
+                if (
+                    oido
                     and self.modo == "voz"
                     and config.USAR_VOZ
                     and not getattr(self, "live_silenciado", False)
                 ):
                     oido.pausar_escucha.clear()
-                self.bus.publish(
-                    "estado",
-                    valor=(
-                        "espera"
-                        if self.cerrando.is_set()
-                        or getattr(
-                            self, "_escucha_pausada", threading.Event()
-                        ).is_set()
-                        else "escuchando" if oido else "espera"
-                    ),
-                    texto=(
-                        "Micrófono pausado."
-                        if getattr(
-                            self, "_escucha_pausada", threading.Event()
-                        ).is_set()
-                        else ""
-                    ),
-                )
+                if self.cerrando.is_set():
+                    self._transicionar_estado_voz("STOPPING")
+                elif getattr(
+                    self, "_escucha_pausada", threading.Event()
+                ).is_set():
+                    self._transicionar_estado_voz(
+                        "PAUSED", "Micrófono pausado."
+                    )
+                elif self.modo == "espera":
+                    self._transicionar_estado_voz(
+                        "STANDBY", "Esperando la palabra de activación."
+                    )
+                else:
+                    self._transicionar_estado_voz(
+                        "LISTENING", "Micrófono activo."
+                    )
                 if getattr(self, "live_activo", False):
                     self._publicar_live(
                         "muted" if getattr(self, "live_silenciado", False) else "listening"
@@ -2878,6 +3125,12 @@ class Lanzador:
             self, "_escucha_pausada", threading.Event()
         ).is_set():
             return
+        self._transicionar_estado_voz(
+            "STANDBY" if self.modo == "espera" else "LISTENING",
+            "Esperando la palabra de activación."
+            if self.modo == "espera"
+            else "Escuchando.",
+        )
         if self._escucha_hilo and self._escucha_hilo.is_alive():
             return
         self._escucha_hilo = threading.Thread(
@@ -2905,6 +3158,7 @@ class Lanzador:
 
     def _escuchar_bucle(self, oido):
         from sherpa_stt import SherpaSTTError
+        from wake_word import WakeWordError
 
         espera_reconexion = 1
         while not self.cerrando.is_set():
@@ -2929,6 +3183,9 @@ class Lanzador:
                     return
                 except Exception as error:
                     print(f"[audio] No se pudo reconectar el micrófono: {error}")
+                    self._transicionar_estado_voz(
+                        "DISCONNECTED", "Micrófono desconectado; reintentando."
+                    )
                     self._estado(
                         "Micrófono no disponible. Reintentando en "
                         f"{espera_reconexion} s..."
@@ -2946,13 +3203,20 @@ class Lanzador:
                 self._publicar_info()
                 if getattr(self, "live_activo", False):
                     self._publicar_live("listening")
+                self._transicionar_estado_voz(
+                    "STANDBY" if self.modo == "espera" else "LISTENING",
+                    "Micrófono reconectado.",
+                )
                 self._estado("Micrófono reconectado. Hablá normalmente; Jarvis te escucha.")
                 espera_reconexion = 1
             try:
                 if modo_escucha == "espera":
                     pedido = oido.esperar_activacion()
                 else:
-                    pedido = oido.escuchar_continuo()
+                    ventana = config.VENTANA_CONVERSACION_SEG
+                    pedido = oido.escuchar_continuo(
+                        espera_max=ventana if ventana > 0 else None
+                    )
                 if (
                     self.oido is not oido
                     or self.cerrando.is_set()
@@ -2968,9 +3232,18 @@ class Lanzador:
                         self.modo = "voz"
                     self.raiz.after(0, self._mostrar_hud_al_despertar)
                     self._publicar_info()
+                    self._transicionar_estado_voz(
+                        "LISTENING", "Palabra de activación detectada."
+                    )
                     if not pedido:
-                        self._hablar("Te escucho. ¿Qué necesitás?")
                         continue
+                elif (
+                    not pedido
+                    and modo_escucha == "voz"
+                    and config.VENTANA_CONVERSACION_SEG > 0
+                ):
+                    self._volver_a_espera(oido)
+                    continue
                 elif self.modo != "voz":
                     continue
                 if (
@@ -3004,6 +3277,23 @@ class Lanzador:
                 ):
                     pass
                 espera_reconexion = 1
+            except WakeWordError as error:
+                with self._modo_lock:
+                    es_escucha_actual = self.oido is oido
+                    if es_escucha_actual:
+                        self.oido = None
+                if es_escucha_actual:
+                    oido.cerrar()
+                mensaje = (
+                    f"Wake Word no disponible: {error}. Desactivá la opción "
+                    "o instalá el modelo opcional para volver a usar la escucha."
+                )
+                print(f"[wake-word] {mensaje}")
+                self._transicionar_estado_voz(
+                    "DISCONNECTED", "Wake Word no disponible."
+                )
+                self._estado(mensaje)
+                return
             except SherpaSTTError as error:
                 if self.cerrando.is_set() or getattr(
                     self, "_escucha_pausada", threading.Event()
@@ -3019,6 +3309,9 @@ class Lanzador:
                 mensaje = (
                     f"Falló el reconocimiento sherpa-onnx: {error}. "
                     "El chat de texto sigue disponible."
+                )
+                self._transicionar_estado_voz(
+                    "DISCONNECTED", "Reconocimiento de voz desconectado."
                 )
                 print(f"[sherpa] {mensaje}")
                 self._agregar_mensaje(config.NOMBRE, mensaje)
@@ -3037,6 +3330,9 @@ class Lanzador:
                 if not es_escucha_actual:
                     continue
                 print(f"[audio] Se interrumpió la escucha: {error}")
+                self._transicionar_estado_voz(
+                    "DISCONNECTED", "Micrófono desconectado; reintentando."
+                )
                 self._publicar_info()
                 if getattr(self, "live_activo", False):
                     self._publicar_live("error")
@@ -3052,6 +3348,21 @@ class Lanzador:
                 if self.cerrando.wait(espera_reconexion):
                     return
                 espera_reconexion = min(espera_reconexion * 2, 30)
+
+    def _volver_a_espera(self, oido=None):
+        with self._modo_lock:
+            if (
+                self.modo != "voz"
+                or (oido is not None and self.oido is not oido)
+                or self.cerrando.is_set()
+                or self._escucha_pausada.is_set()
+            ):
+                return False
+            self.modo = "espera"
+        self._transicionar_estado_voz(
+            "STANDBY", "Volví a espera. Decí «Jarvis» para continuar."
+        )
+        return True
 
     def alternar_modo(self):
         if not self.asistente_activo:
@@ -3118,9 +3429,9 @@ class Lanzador:
                 if self.oido is oido:
                     self.oido = None
         self._live_state = "idle"
+        self._transicionar_estado_voz("PAUSED", "Micrófono pausado.")
         self._publicar_live("idle")
         self._publicar_info()
-        self.bus.publish("estado", valor="espera", texto="Micrófono pausado.")
         return True
 
     def _reanudar_escucha(self):
@@ -3159,21 +3470,23 @@ class Lanzador:
 
     def _descartar_pedidos_de_voz(self):
         with self._pedidos_lock:
+            colas = (self._cola_pedidos_prioritaria(), self.pedidos)
             pendientes = []
-            while True:
-                try:
-                    solicitud = self.pedidos.get_nowait()
-                except queue.Empty:
-                    break
-                if len(solicitud) > 1 and solicitud[1] == "voz":
-                    solicitud_id = solicitud[3] if len(solicitud) > 3 else None
-                    if solicitud_id:
-                        self._finalizar_solicitud(solicitud_id, error=True)
-                else:
-                    pendientes.append(solicitud)
-            for solicitud in pendientes:
-                self.pedidos.put(solicitud)
-            if not self._pedido_en_curso and self.pedidos.empty():
+            for cola in colas:
+                while True:
+                    try:
+                        solicitud = cola.get_nowait()
+                    except queue.Empty:
+                        break
+                    if len(solicitud) > 1 and solicitud[1] == "voz":
+                        solicitud_id = solicitud[3] if len(solicitud) > 3 else None
+                        if solicitud_id:
+                            self._finalizar_solicitud(solicitud_id, error=True)
+                    else:
+                        pendientes.append((cola, solicitud))
+            for cola, solicitud in pendientes:
+                cola.put(solicitud)
+            if not self._pedido_en_curso and not self._hay_pedidos_pendientes():
                 self._respuesta_lista.set()
 
     def iniciar_live(self):
@@ -3625,7 +3938,12 @@ class Lanzador:
         return self.active_chat_id
 
     def adjuntar_desde_hud(
-        self, pregunta, contexto, chat_id=None, solicitud_id=None
+        self,
+        pregunta,
+        contexto,
+        chat_id=None,
+        solicitud_id=None,
+        adjuntos=None,
     ):
         pregunta = str(pregunta).strip()
         if not pregunta:
@@ -3636,6 +3954,7 @@ class Lanzador:
             contexto_archivos=contexto,
             solicitud_id=solicitud_id,
             chat_id=chat_id,
+            adjuntos=adjuntos,
         )
         if not self.asistente_activo:
             self.raiz.after(0, lambda: self.iniciar("voz"))
@@ -3765,6 +4084,8 @@ class Lanzador:
         microfono_configurado = config.MICROFONO
         if microfono_configurado in (None, ""):
             microfono_configurado = voice.Oido._elegir_microfono_con(sd)
+        import wake_word
+
         return {
             "microfonos": microfonos,
             "salidas": salidas,
@@ -3825,6 +4146,14 @@ class Lanzador:
             "modo_ensemble": getattr(config, "MODO_ENSEMBLE", "auto"),
             "estrategia_ensemble": getattr(config, "ESTRATEGIA_ENSEMBLE", "rapido"),
             "inicio_automatico": config.INICIO_AUTOMATICO,
+            "ventana_conversacion_seg": config.VENTANA_CONVERSACION_SEG,
+            "silencio_fin_intervencion_ms": config.SILENCIO_FIN_INTERVENCION_MS,
+            "palabra_activacion": config.PALABRAS_ACTIVACION[0]
+            if config.PALABRAS_ACTIVACION
+            else "jarvis",
+            "activacion_aplauso": config.ACTIVACION_APLAUSO,
+            "activacion_wake_word": config.ACTIVACION_WAKE_WORD,
+            "wake_word_model_instalado": wake_word.modelo_instalado(),
             "ensemble_proveedores_activos": [
                 p for p in ai_providers.PROVEEDORES
                 if self._clave_guardada_o_entorno(p)
@@ -4047,6 +4376,55 @@ class Lanzador:
             0,
             100,
         )
+        ventana_conversacion_seg = self._validar_preferencia_entera(
+            datos,
+            "ventana_conversacion_seg",
+            config.VENTANA_CONVERSACION_SEG,
+            0,
+            120,
+        )
+        silencio_fin_intervencion_ms = self._validar_preferencia_entera(
+            datos,
+            "silencio_fin_intervencion_ms",
+            config.SILENCIO_FIN_INTERVENCION_MS,
+            400,
+            2500,
+        )
+        palabra_activacion = voice.normalizar(
+            str(
+                datos.get(
+                    "palabra_activacion",
+                    config.PALABRAS_ACTIVACION[0]
+                    if config.PALABRAS_ACTIVACION
+                    else "jarvis",
+                )
+            )
+        ).strip()
+        if not palabra_activacion or len(palabra_activacion) > 40:
+            raise ValueError("La palabra o frase de activación debe tener entre 1 y 40 caracteres.")
+        activacion_aplauso = datos.get(
+            "activacion_aplauso", config.ACTIVACION_APLAUSO
+        )
+        if not isinstance(activacion_aplauso, bool):
+            raise ValueError("La activación por aplauso debe ser verdadera o falsa.")
+        activacion_wake_word = datos.get(
+            "activacion_wake_word", config.ACTIVACION_WAKE_WORD
+        )
+        if not isinstance(activacion_wake_word, bool):
+            raise ValueError("La activación Wake Word debe ser verdadera o falsa.")
+        if activacion_wake_word:
+            import wake_word
+
+            if not wake_word.modelo_instalado():
+                raise ValueError(
+                    "El modelo Wake Word no está instalado. Ejecutá "
+                    "`python download_wake_word_model.py` antes de activarlo."
+                )
+            if palabra_activacion != "jarvis":
+                raise ValueError(
+                    "El modelo Wake Word instalado detecta «JARVIS». "
+                    "Restablecé esa palabra de activación antes de usarlo."
+                )
         volumen_efectos = self._validar_preferencia_entera(
             datos, "volumen_efectos", config.VOLUMEN_EFECTOS, 0, 100
         )
@@ -4135,6 +4513,16 @@ class Lanzador:
         config.VOLUMEN_VOZ = volumen_voz
         config.VELOCIDAD_VOZ = velocidad_voz
         config.MICROFONO_SENSIBILIDAD = microfono_sensibilidad
+        config.VENTANA_CONVERSACION_SEG = ventana_conversacion_seg
+        config.SILENCIO_FIN_INTERVENCION_MS = silencio_fin_intervencion_ms
+        config.ACTIVACION_APLAUSO = activacion_aplauso
+        config.ACTIVACION_WAKE_WORD = activacion_wake_word
+        palabras_existentes = list(config.PALABRAS_ACTIVACION)
+        config.PALABRAS_ACTIVACION = [palabra_activacion] + [
+            palabra
+            for palabra in palabras_existentes
+            if voice.normalizar(palabra).strip() != palabra_activacion
+        ]
         config.VOLUMEN_EFECTOS = volumen_efectos
         config.TEMA_HUD = tema_hud
         config.MODO_ENSEMBLE = modo_ensemble
@@ -4171,6 +4559,11 @@ class Lanzador:
                     "volumen_voz": volumen_voz,
                     "velocidad_voz": velocidad_voz,
                     "microfono_sensibilidad": microfono_sensibilidad,
+                    "ventana_conversacion_seg": ventana_conversacion_seg,
+                    "silencio_fin_intervencion_ms": silencio_fin_intervencion_ms,
+                    "palabra_activacion": palabra_activacion,
+                    "activacion_aplauso": activacion_aplauso,
+                    "activacion_wake_word": activacion_wake_word,
                     "volumen_efectos": volumen_efectos,
                     "tema_hud": tema_hud,
                     "modo_ensemble": modo_ensemble,
@@ -4434,12 +4827,13 @@ class Lanzador:
         descartados = 0
         with self._pedidos_lock:
             tools.solicitar_detencion()
-            while True:
-                try:
-                    self.pedidos.get_nowait()
-                    descartados += 1
-                except queue.Empty:
-                    break
+            for cola in (self._cola_pedidos_prioritaria(), self.pedidos):
+                while True:
+                    try:
+                        cola.get_nowait()
+                        descartados += 1
+                    except queue.Empty:
+                        break
             en_curso = self._pedido_en_curso
             if not en_curso:
                 self._respuesta_lista.set()
@@ -4499,6 +4893,8 @@ class Lanzador:
                 adjuntar_chat=self.adjuntar_desde_hud,
                 agent_store=self.agent_store,
                 ejecutar_agente=self._ejecutar_agente_hud,
+                seleccionar_modelo_ollama=self._seleccionar_modelo_ollama_hud,
+                leer_estado_voz=self._estado_voz_actual,
             )
             try:
                 servidor.iniciar()
@@ -4591,6 +4987,8 @@ class Lanzador:
         if self.cerrando.is_set():
             return
         self.cerrando.set()
+        self._transicionar_estado_voz("STOPPING", "Cerrando Jarvis.")
+        self.asistente_activo = False
         pausada = getattr(self, "_escucha_pausada", None)
         if pausada is not None:
             pausada.set()
@@ -4609,6 +5007,7 @@ class Lanzador:
             except Exception as error:
                 print(f"[cierre] No pude detener LIVE completamente: {error}")
         self.live_activo = False
+        pedidos_pendientes = []
         with self._pedidos_lock:
             tools = sys.modules.get("tools")
             if tools is not None:
@@ -4616,14 +5015,38 @@ class Lanzador:
                     tools.solicitar_detencion()
                 except Exception as error:
                     print(f"[cierre] No pude cancelar las herramientas activas: {error}")
-            while True:
-                try:
-                    self.pedidos.get_nowait()
-                except queue.Empty:
-                    break
+            for cola in (self._cola_pedidos_prioritaria(), self.pedidos):
+                while True:
+                    try:
+                        pedidos_pendientes.append(cola.get_nowait())
+                    except queue.Empty:
+                        break
             respuesta_lista = getattr(self, "_respuesta_lista", None)
             if respuesta_lista is not None:
                 respuesta_lista.set()
+        chat_store = getattr(self, "chat_store", None)
+        if chat_store is not None:
+            for solicitud in pedidos_pendientes:
+                solicitud_id = "sin-id"
+                try:
+                    if len(solicitud) < 5:
+                        continue
+                    pedido, origen, _, solicitud_id, chat_id = solicitud[:5]
+                    adjuntos = solicitud[5] if len(solicitud) > 5 else []
+                    if not chat_id or origen not in ("voz", "texto") or not pedido:
+                        continue
+                    mensaje_usuario = chat_store.agregar_mensaje(
+                        chat_id, "user", pedido
+                    )
+                    if adjuntos:
+                        chat_store.agregar_adjuntos(
+                            chat_id, mensaje_usuario["id"], adjuntos
+                        )
+                except Exception as error:
+                    print(
+                        f"[cierre] No pude guardar el pedido pendiente "
+                        f"{solicitud_id or 'sin-id'}: {error}"
+                    )
         try:
             voice.detener_audio()
         except Exception as error:

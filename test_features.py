@@ -1029,7 +1029,7 @@ class PermisosYVozTests(unittest.TestCase):
         self.assertEqual(seleccion[8], "qwen2.5:3b")
         self.assertEqual(seleccion[14], str(config.SHERPA_MODEL_DIR))
         self.assertEqual(seleccion[21], "rapido")
-        self.assertEqual(len(seleccion), 28)
+        self.assertEqual(len(seleccion), 33)
 
     def test_sherpa_carga_modelo_una_sola_vez_por_ruta(self):
         import sherpa_stt
@@ -1921,6 +1921,7 @@ class AdjuntosTests(unittest.TestCase):
         lanzador._pedido_en_curso = False
         lanzador._respuesta_lista = threading.Event()
         lanzador.asistente_activo = True
+        lanzador.active_chat_id = "chat-actual"
 
         with mock.patch.object(tools, "reiniciar_detencion"):
             enviado = lanzador.desde_hud(
@@ -1930,7 +1931,7 @@ class AdjuntosTests(unittest.TestCase):
         self.assertTrue(enviado)
         self.assertEqual(
             lanzador.pedidos.get_nowait(),
-            ("Explicame una API", "texto", None, "hud-prueba-1"),
+            ("Explicame una API", "texto", None, "hud-prueba-1", "chat-actual"),
         )
 
     def test_adjuntar_hud_encola_pregunta_y_contexto_por_separado(self):
@@ -1940,17 +1941,26 @@ class AdjuntosTests(unittest.TestCase):
         lanzador._pedido_en_curso = False
         lanzador._respuesta_lista = threading.Event()
         lanzador.asistente_activo = True
+        lanzador.active_chat_id = "chat-actual"
 
         with mock.patch.object(tools, "reiniciar_detencion"):
             enviado = lanzador.adjuntar_desde_hud(
                 "Resumí el informe",
                 "Texto extraído del PDF",
+                chat_id="chat-actual",
+                solicitud_id="hud-adjunto-1",
             )
 
         self.assertTrue(enviado)
         self.assertEqual(
             lanzador.pedidos.get_nowait(),
-            ("Resumí el informe", "texto", "Texto extraído del PDF"),
+            (
+                "Resumí el informe",
+                "texto",
+                "Texto extraído del PDF",
+                "hud-adjunto-1",
+                "chat-actual",
+            ),
         )
     def test_heartbeat_mantiene_el_hud_activo_aunque_falle_sse(self):
         servidor = ui.Servidor(ui.Bus(), queue.Queue())

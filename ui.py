@@ -8,6 +8,7 @@ import base64
 import binascii
 import io
 import json
+import mimetypes
 import queue
 import secrets
 import socket
@@ -17,7 +18,7 @@ from uuid import uuid4
 from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 import psutil
 
@@ -25,6 +26,85 @@ import config
 
 HUD_DIR = Path(__file__).parent / "hud"
 ICON_PATH = Path(__file__).parent / "jarvis.ico"
+TIPOS_IMAGEN_ADJUNTOS = {
+    "image/bmp",
+    "image/gif",
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+}
+MIME_IMAGEN_ADJUNTO_POR_EXTENSION = {
+    ".bmp": "image/bmp",
+    ".gif": "image/gif",
+    ".jpeg": "image/jpeg",
+    ".jpg": "image/jpeg",
+    ".png": "image/png",
+    ".webp": "image/webp",
+}
+
+
+def cargar_imagen_adjunto(chat_store, carpeta_adjuntos, archivo):
+    """Devuelve bytes solo para imágenes asociadas a un mensaje persistido."""
+    archivo = str(archivo or "")
+    if (
+        not archivo
+        or Path(archivo).name != archivo
+        or "/" in archivo
+        or "\\" in archivo
+    ):
+        return None
+    adjunto = chat_store.obtener_adjunto(archivo)
+    if not adjunto or adjunto["tipo_mime"] not in TIPOS_IMAGEN_ADJUNTOS:
+        return None
+    carpeta_adjuntos = Path(carpeta_adjuntos)
+    ruta_adjunto = carpeta_adjuntos / archivo
+    if ruta_adjunto.is_symlink() or not ruta_adjunto.is_file():
+        return None
+    if ruta_adjunto.resolve().parent != carpeta_adjuntos.resolve():
+        return None
+    try:
+        contenido = ruta_adjunto.read_bytes()
+    except FileNotFoundError:
+        return None
+    return adjunto, contenido
+
+
+def politica_privacidad_adjuntos():
+    """Describe el destino real del texto y de los bytes de imagen."""
+    import ai_provider_config
+    import file_intelligence
+
+    proveedor = config.PROVEEDOR_IA
+    ollama_local = file_intelligence.ollama_es_local()
+    especificacion = ai_provider_config.PROVEEDORES.get(proveedor)
+    nombre_proveedor = (
+        ("Ollama local" if ollama_local else "Ollama remoto")
+        if proveedor == "ollama"
+        else (
+            especificacion.nombre
+            if especificacion is not None
+            else proveedor
+        )
+    )
+    alternativa = config.PROVEEDOR_IA_ALTERNATIVO or ""
+    especificacion_alternativa = ai_provider_config.PROVEEDORES.get(alternativa)
+    nombre_alternativa = (
+        ("Ollama local" if ollama_local else "Ollama remoto")
+        if alternativa == "ollama"
+        else (
+            especificacion_alternativa.nombre
+            if especificacion_alternativa is not None
+            else alternativa
+        )
+    )
+    return {
+        "proveedor": proveedor,
+        "nombre_proveedor": nombre_proveedor,
+        "alternativa": alternativa,
+        "nombre_alternativa": nombre_alternativa,
+        "ollama_local": ollama_local,
+        "modelo_vision": config.MODELO_VISION,
+    }
 
 
 class _ServidorExclusivo(ThreadingHTTPServer):
@@ -177,6 +257,8 @@ class Servidor:
         adjuntar_chat=None,
         agent_store=None,
         ejecutar_agente=None,
+        seleccionar_modelo_ollama=None,
+        leer_estado_voz=None,
     ):
         self.bus = bus
         self.entradas = entradas
@@ -202,6 +284,8 @@ class Servidor:
             agent_store = agent_system.obtener_store()
         self.agent_store = agent_store
         self.ejecutar_agente = ejecutar_agente
+        self.seleccionar_modelo_ollama = seleccionar_modelo_ollama
+        self.leer_estado_voz = leer_estado_voz
         self.puerto = config.HUD_PUERTO
         self.token = secrets.token_urlsafe(16)
         self.httpd = None
@@ -291,6 +375,7 @@ class Servidor:
                 self.send_header("Content-Type", tipo)
                 self.send_header("Content-Length", str(len(cuerpo)))
                 self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Connection", "close")
                 self.end_headers()
                 self.wfile.write(cuerpo)
@@ -348,6 +433,34 @@ class Servidor:
                         return self._enviar(200, "image/jpeg", srv._captura_jpeg())
                     except Exception:
                         return self._enviar(500, "text/plain", b"Sin captura")
+                if ruta.startswith("/attachments/"):
+                    archivo = unquote(ruta[len("/attachments/"):])
+                    try:
+                        cargado = cargar_imagen_adjunto(
+                            srv.chat_store,
+                            config.CARPETA_DATOS / "adjuntos",
+                            archivo,
+                        )
+                    except OSError as error:
+                        print(f"[adjuntos] No pude leer {archivo}: {error}")
+                        return self._enviar(
+                            500, "text/plain; charset=utf-8", b"No se pudo leer el adjunto"
+                        )
+                    if cargado is None:
+                        return self._enviar(404, "text/plain; charset=utf-8", b"No existe")
+                    adjunto, contenido = cargado
+                    return self._enviar(
+                        200, adjunto["tipo_mime"], contenido
+                    )
+                if ruta == "/api/attachment-policy":
+                    return self._enviar(
+                        200,
+                        "application/json; charset=utf-8",
+                        json.dumps(
+                            {"ok": True, **politica_privacidad_adjuntos()},
+                            ensure_ascii=False,
+                        ).encode("utf-8"),
+                    )
                 if ruta == "/events":
                     self.send_response(200)
                     self.send_header("Content-Type", "text/event-stream")
@@ -457,6 +570,94 @@ class Servidor:
                         ensure_ascii=False,
                     ).encode("utf-8")
                     return self._enviar(200, "application/json; charset=utf-8", cuerpo)
+                if ruta == "/api/ollama":
+                    import ollama_manager
+
+                    estado = ollama_manager.obtener_manager().estado()
+                    return self._enviar(
+                        200,
+                        "application/json; charset=utf-8",
+                        json.dumps(
+                            {"ok": True, **estado}, ensure_ascii=False
+                        ).encode("utf-8"),
+                    )
+                if ruta == "/api/providers":
+                    import ai_providers
+                    import ollama_manager
+
+                    try:
+                        ajustes = srv.leer_configuracion() if srv.leer_configuracion else {}
+                        estado_local = ollama_manager.obtener_manager().estado()
+                    except Exception as error:
+                        return self._enviar(
+                            500,
+                            "application/json; charset=utf-8",
+                            json.dumps(
+                                {"ok": False, "error": str(error)},
+                                ensure_ascii=False,
+                            ).encode("utf-8"),
+                        )
+                    activo = ajustes.get("proveedor", config.PROVEEDOR_IA)
+                    credenciales = ajustes.get("api_keys_guardadas", {})
+                    ia_estado = ajustes.get("ia_estado", "sin_verificar")
+                    proveedores = []
+                    for proveedor in ai_providers.catalogo_proveedores():
+                        codigo = proveedor["id"]
+                        if codigo == "ollama":
+                            disponible = estado_local["available"]
+                            estado = "available" if disponible else "unavailable"
+                            if codigo == activo and ia_estado == "conectado" and disponible:
+                                estado = "connected"
+                        else:
+                            disponible = None
+                            configurado = bool(credenciales.get(codigo))
+                            estado = "configured" if configurado else "not_configured"
+                            if codigo == activo:
+                                if ia_estado == "conectado":
+                                    estado = "connected"
+                                elif ia_estado == "error":
+                                    estado = "error"
+                        proveedores.append(
+                            {
+                                **proveedor,
+                                "active": codigo == activo,
+                                "available": disponible,
+                                "configured": (
+                                    True if codigo == "ollama"
+                                    else bool(credenciales.get(codigo))
+                                ),
+                                "status": estado,
+                            }
+                        )
+                    return self._enviar(
+                        200,
+                        "application/json; charset=utf-8",
+                        json.dumps(
+                            {"ok": True, "providers": proveedores},
+                            ensure_ascii=False,
+                        ).encode("utf-8"),
+                    )
+                if ruta == "/api/voice/state":
+                    if srv.leer_estado_voz is None:
+                        return self._enviar(
+                            503,
+                            "application/json; charset=utf-8",
+                            json.dumps(
+                                {
+                                    "ok": False,
+                                    "error": "El estado de voz no está disponible.",
+                                },
+                                ensure_ascii=False,
+                            ).encode("utf-8"),
+                        )
+                    return self._enviar(
+                        200,
+                        "application/json; charset=utf-8",
+                        json.dumps(
+                            {"ok": True, **srv.leer_estado_voz()},
+                            ensure_ascii=False,
+                        ).encode("utf-8"),
+                    )
                 if ruta == "/api/agents":
                     cuerpo = json.dumps(
                         {
@@ -846,6 +1047,7 @@ class Servidor:
                                     "fragmento(s) por el límite de contexto; no se analizó el documento completo."
                                 )
                         if resultado_archivo.formato in file_intelligence.IMAGE_FORMATS:
+                            vision_error = ""
                             try:
                                 descripcion = file_intelligence.analizar_imagen(
                                     archivo["bytes"], pregunta
@@ -855,8 +1057,11 @@ class Servidor:
                                 RuntimeError,
                             ) as error:
                                 mensaje_error = (
-                                    f"No se analizó visualmente «{archivo['nombre']}»: {error}"
+                                    f"No se analizó visualmente «{archivo['nombre']}»: "
+                                    f"{error}. Revisá que Ollama esté activo y que "
+                                    f"{config.MODELO_VISION} admita imágenes."
                                 )
+                                vision_error = mensaje_error
                                 print(f"[adjuntos] {mensaje_error}")
                                 contexto.append(mensaje_error)
                             else:
@@ -865,6 +1070,7 @@ class Servidor:
                                     "(no se envió la imagen a otro proveedor):\n"
                                     + descripcion
                                 )
+                            archivo["vision_error"] = vision_error
                         if resultado_archivo.advertencias:
                             contexto.append(
                                 "Limitaciones: "
@@ -922,6 +1128,23 @@ class Servidor:
                             ).encode("utf-8"),
                         )
                     try:
+                        adjuntos_guardados = []
+                        for archivo, ruta_adjunto in zip(archivos, guardados):
+                            extension = Path(archivo["nombre"]).suffix.casefold()
+                            tipo_mime = MIME_IMAGEN_ADJUNTO_POR_EXTENSION.get(
+                                extension
+                            ) or mimetypes.guess_type(
+                                archivo["nombre"]
+                            )[0] or "application/octet-stream"
+                            adjuntos_guardados.append(
+                                {
+                                    "nombre": archivo["nombre"],
+                                    "archivo": ruta_adjunto.name,
+                                    "tipo_mime": tipo_mime,
+                                    "tamano_bytes": len(archivo["bytes"]),
+                                    "vision_error": archivo.get("vision_error", ""),
+                                }
+                            )
                         with srv._solicitudes_chat_lock:
                             if solicitud_id in srv._solicitudes_chat_set:
                                 duplicado = True
@@ -933,6 +1156,7 @@ class Servidor:
                                         contexto,
                                         chat_id,
                                         solicitud_id,
+                                        adjuntos_guardados,
                                     )
                                 elif srv.adjuntar_archivos:
                                     srv.adjuntar_archivos(
@@ -1143,7 +1367,45 @@ class Servidor:
                             resultado = {"ok": True, "chat": chat}
                         elif accion == "delete":
                             chat_id = str(datos.get("id", ""))
+                            conversacion = srv.chat_store.obtener(chat_id)
+                            adjuntos = [
+                                adjunto
+                                for mensaje in (conversacion or {}).get("mensajes", [])
+                                for adjunto in mensaje.get("adjuntos", [])
+                            ]
                             eliminado = srv.chat_store.eliminar(chat_id)
+                            avisos_limpieza = []
+                            if eliminado:
+                                carpeta_adjuntos = config.CARPETA_DATOS / "adjuntos"
+                                for adjunto in adjuntos:
+                                    archivo = str(adjunto.get("archivo", ""))
+                                    if (
+                                        not archivo
+                                        or Path(archivo).name != archivo
+                                        or "/" in archivo
+                                        or "\\" in archivo
+                                    ):
+                                        continue
+                                    ruta_adjunto = carpeta_adjuntos / archivo
+                                    try:
+                                        if ruta_adjunto.is_symlink():
+                                            avisos_limpieza.append(
+                                                f"No se borró el enlace simbólico {archivo}."
+                                            )
+                                        elif ruta_adjunto.is_file():
+                                            if (
+                                                ruta_adjunto.resolve().parent
+                                                != carpeta_adjuntos.resolve()
+                                            ):
+                                                avisos_limpieza.append(
+                                                    f"No se borró {archivo}: está fuera de la carpeta de adjuntos."
+                                                )
+                                            else:
+                                                ruta_adjunto.unlink()
+                                    except OSError as error:
+                                        avisos_limpieza.append(
+                                            f"No se pudo borrar {archivo}: {error}"
+                                        )
                             if (
                                 eliminado
                                 and srv.seleccionar_chat
@@ -1153,7 +1415,10 @@ class Servidor:
                                 chats = srv.chat_store.listar(limite=1)
                                 chat = chats[0] if chats else srv.chat_store.crear()
                                 srv.seleccionar_chat(chat["id"])
-                            resultado = {"ok": eliminado}
+                            resultado = {
+                                "ok": eliminado,
+                                "aviso": " ".join(avisos_limpieza),
+                            }
                         else:
                             resultado = {"ok": False, "error": "Acción de chat desconocida."}
                     except (TypeError, ValueError) as error:
@@ -1366,6 +1631,90 @@ class Servidor:
                             resultado = {"ok": False, "error": "Acción de modelos desconocida."}
                     except Exception as exc:
                         resultado = {"ok": False, "error": str(exc)}
+                elif ruta == "/api/ollama":
+                    import ollama_manager
+
+                    manager = ollama_manager.obtener_manager()
+                    accion = datos.get("action")
+                    try:
+                        if accion == "pull":
+                            resultado = {"ok": True, "job": manager.iniciar_descarga(datos.get("model", ""))}
+                        elif accion == "pull_status":
+                            job = manager.obtener_descarga(datos.get("id", ""))
+                            if job is None:
+                                return self._enviar(
+                                    404,
+                                    "application/json; charset=utf-8",
+                                    b'{"ok":false,"error":"No existe esa descarga."}',
+                                )
+                            resultado = {"ok": True, "job": job}
+                        elif accion == "show":
+                            resultado = {
+                                "ok": True,
+                                "model": manager.obtener_modelo(datos.get("model", "")),
+                            }
+                        elif accion == "select":
+                            nombre = ollama_manager.validar_nombre_modelo(
+                                datos.get("model", "")
+                            )
+                            if not any(
+                                modelo["name"] == nombre
+                                for modelo in manager.listar_modelos()
+                            ):
+                                raise ValueError(
+                                    f"El modelo «{nombre}» no está instalado en Ollama."
+                                )
+                            if srv.seleccionar_modelo_ollama is None:
+                                raise RuntimeError(
+                                    "La selección persistente de modelos no está disponible."
+                                )
+                            resultado = {
+                                "ok": True,
+                                **srv.seleccionar_modelo_ollama(nombre),
+                            }
+                        elif accion == "unload":
+                            resultado = {
+                                "ok": True,
+                                **manager.descargar_de_memoria(
+                                    datos.get("model", "")
+                                ),
+                            }
+                        elif accion == "delete":
+                            resultado = {
+                                "ok": True,
+                                **manager.eliminar_modelo(
+                                    datos.get("model", "")
+                                ),
+                            }
+                        else:
+                            resultado = {
+                                "ok": False,
+                                "error": "Acción de Ollama desconocida.",
+                            }
+                    except ValueError as error:
+                        resultado = {"ok": False, "error": str(error)}
+                        return self._enviar(
+                            400,
+                            "application/json; charset=utf-8",
+                            json.dumps(resultado, ensure_ascii=False).encode("utf-8"),
+                        )
+                    except RuntimeError as error:
+                        resultado = {"ok": False, "error": str(error)}
+                        return self._enviar(
+                            409,
+                            "application/json; charset=utf-8",
+                            json.dumps(resultado, ensure_ascii=False).encode("utf-8"),
+                        )
+                    except Exception as error:
+                        resultado = {
+                            "ok": False,
+                            "error": f"No se pudo completar la operación de Ollama: {error}",
+                        }
+                        return self._enviar(
+                            502,
+                            "application/json; charset=utf-8",
+                            json.dumps(resultado, ensure_ascii=False).encode("utf-8"),
+                        )
                 else:
                     return self._enviar(404, "text/plain", b"No existe")
                 self._enviar(200, "application/json", json.dumps(resultado).encode())

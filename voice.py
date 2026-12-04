@@ -192,6 +192,42 @@ def _ajustar_nivel_audio(audio):
     return np.clip(audio * _ganancia_audio(audio), -1.0, 1.0)
 
 
+def _remuestrear_audio(audio, frecuencia_origen, frecuencia_destino=SR):
+    import numpy as np
+
+    senal = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if frecuencia_origen == frecuencia_destino or not senal.size:
+        return senal
+    cantidad = max(1, round(len(senal) * frecuencia_destino / frecuencia_origen))
+    return np.interp(
+        np.linspace(0, len(senal) - 1, cantidad),
+        np.arange(len(senal)),
+        senal,
+    ).astype(np.float32)
+
+
+def es_aplauso(audio):
+    """Detecta un impulso breve de banda ancha; no reemplaza una prueba acústica real."""
+    import numpy as np
+
+    senal = np.asarray(audio, dtype=np.float32).reshape(-1)
+    if senal.size < SR // 5:
+        return False
+    tamano_bloque = SR // 100
+    cantidad_bloques = senal.size // tamano_bloque
+    cuadros = senal[: cantidad_bloques * tamano_bloque].reshape(
+        cantidad_bloques, tamano_bloque
+    )
+    rms = np.sqrt(np.mean(cuadros**2, axis=1))
+    ruido = float(np.percentile(rms, 25))
+    activos = np.flatnonzero(rms >= max(0.01, ruido * 4))
+    if not activos.size or activos[-1] - activos[0] + 1 > 8:
+        return False
+    pico = float(np.max(np.abs(senal)))
+    rms_total = float(np.sqrt(np.mean(senal**2)))
+    return pico >= 0.08 and rms_total > 0 and pico / rms_total >= 4
+
+
 def hablar(
     texto,
     api_key=None,
@@ -713,6 +749,8 @@ class Oido:
         from sherpa_stt import SherpaStreamingRecognizer
 
         self.reconocedor = SherpaStreamingRecognizer()
+        self.on_interruption = None
+        self._aec = None
         self._audio_transcripcion_stream = None
         self._texto_transcripcion_stream = ""
         self.ruido_ambiente = 0.00025
@@ -926,6 +964,9 @@ class Oido:
         pre, buf = [], []
         stream = None
         hablando, silencio, actividad = False, 0, 0
+        bloques_fin_intervencion = max(
+            1, round(config.SILENCIO_FIN_INTERVENCION_MS / 100)
+        )
         ganancia = 1.0
         nivel_maximo = 0.0
         desbordamientos = 0
@@ -994,7 +1035,7 @@ class Oido:
                     buf.append(datos)
                     self._aceptar_bloque(stream, datos, ganancia)
                     silencio += 1
-                    if silencio >= 8:  # 0,8 s de silencio = fin de frase
+                    if silencio >= bloques_fin_intervencion:
                         break
                 else: 
                     actividad = 0
@@ -1053,6 +1094,10 @@ class Oido:
         self.pausar_escucha.set()
         self._audio_transcripcion_stream = None
         self._texto_transcripcion_stream = ""
+        self._aec = None
+        import wake_word
+
+        wake_word.cerrar_spotter()
         if self.reconocedor is not None:
             self.reconocedor.close()
             self.reconocedor = None
@@ -1073,6 +1118,187 @@ class Oido:
 
     def reproducir_interrumpible(self, audio, samplerate, dispositivo_salida):
         """Reproduce la respuesta y la corta si detecta voz del usuario."""
+        from audio_aec import AudioAECUnavailable as AECUnavailable
+
+        try:
+            return self._reproducir_con_aec(audio, samplerate, dispositivo_salida)
+        except AECUnavailable as error:
+            print(f"[aec] AEC real no disponible; uso interrupción por energía: {error}")
+            return self._reproducir_legacy(audio, samplerate, dispositivo_salida)
+
+    def _reproducir_con_aec(self, audio, samplerate, dispositivo_salida):
+        from audio_aec import (
+            AudioAECUnavailable as AECUnavailable,
+            AcousticEchoCanceller,
+            FRAME_SIZE,
+            SAMPLE_RATE,
+        )
+
+        np, sd = self.np, self.sd
+        if getattr(self, "_aec", None) is None:
+            self._aec = AcousticEchoCanceller()
+        senal = np.asarray(audio, dtype=np.float32)
+        if senal.ndim > 1:
+            senal = np.mean(senal, axis=1)
+        reproduccion = _remuestrear_audio(senal, samplerate, SAMPLE_RATE)
+        bloques_silencio = max(
+            1, round(config.SILENCIO_FIN_INTERVENCION_MS / 10)
+        )
+        umbral_inicio = max(0.0008, min(self.umbral * 1.25, 0.003))
+        umbral_fin = max(0.0004, self.umbral * 0.7)
+        estado = {
+            "cursor": 0,
+            "actividad": 0,
+            "silencio": 0,
+            "frames_frase": 0,
+            "capturando": False,
+            "reproduciendo": True,
+            "cola_salida": 0,
+            "previos": [],
+            "frase": [],
+            "interrupcion": threading.Event(),
+            "terminado": threading.Event(),
+            "error": None,
+            "iniciado": False,
+            "desbordamientos": 0,
+        }
+
+        def callback(indata, outdata, frames, _time_info, status):
+            estado["iniciado"] = True
+            outdata.fill(0)
+            if status:
+                estado["desbordamientos"] += 1
+            if frames != FRAME_SIZE:
+                estado["error"] = RuntimeError(
+                    f"El dispositivo entregó {frames} muestras; AEC requiere {FRAME_SIZE}."
+                )
+                estado["terminado"].set()
+                raise sd.CallbackAbort
+            if self.microfono_silenciado.is_set():
+                estado["terminado"].set()
+                raise sd.CallbackStop
+
+            cursor = estado["cursor"]
+            if estado["reproduciendo"] and cursor < len(reproduccion):
+                fin = min(cursor + frames, len(reproduccion))
+                cantidad = fin - cursor
+                outdata[:cantidad, 0] = reproduccion[cursor:fin]
+                estado["cursor"] = fin
+            referencia = outdata[:, 0].copy()
+            try:
+                limpia = self._aec.process(indata[:, 0], referencia)
+            except Exception as error:
+                estado["error"] = error
+                estado["terminado"].set()
+                outdata.fill(0)
+                raise sd.CallbackAbort
+
+            nivel = float(np.sqrt(np.mean(limpia**2)))
+            if estado["capturando"]:
+                estado["frase"].append(limpia.copy())
+                estado["frames_frase"] += 1
+                estado["silencio"] = (
+                    estado["silencio"] + 1 if nivel < umbral_fin else 0
+                )
+                if (
+                    estado["silencio"] >= bloques_silencio
+                    or estado["frames_frase"] >= 1500
+                ):
+                    estado["terminado"].set()
+                    raise sd.CallbackStop
+                return
+
+            estado["previos"] = (estado["previos"] + [limpia.copy()])[-6:]
+            if nivel >= umbral_inicio:
+                estado["actividad"] += 1
+                if estado["actividad"] >= 3:
+                    estado["capturando"] = True
+                    estado["reproduciendo"] = False
+                    estado["frase"] = list(estado["previos"])
+                    estado["frames_frase"] = len(estado["frase"])
+                    estado["interrupcion"].set()
+                    outdata.fill(0)
+            else:
+                estado["actividad"] = 0
+
+            if estado["cursor"] >= len(reproduccion):
+                estado["cola_salida"] += 1
+                if estado["cola_salida"] >= 20:
+                    estado["terminado"].set()
+                    raise sd.CallbackStop
+            else:
+                estado["cola_salida"] = 0
+
+        stream = None
+        try:
+            stream = sd.Stream(
+                samplerate=SAMPLE_RATE,
+                blocksize=FRAME_SIZE,
+                device=(self.dispositivo, dispositivo_salida),
+                channels=(1, 1),
+                dtype="float32",
+                callback=callback,
+            )
+            stream.start()
+        except (sd.PortAudioError, OSError, ValueError) as error:
+            if stream is not None:
+                try:
+                    stream.close(ignore_errors=False)
+                except sd.PortAudioError as error_cierre:
+                    raise RuntimeError(
+                        f"No pude cerrar el stream AEC tras un fallo al abrirlo: "
+                        f"{error_cierre}"
+                    ) from error_cierre
+            if estado["iniciado"]:
+                raise
+            raise AECUnavailable(
+                f"el stream full-duplex no pudo abrirse: {error}"
+            ) from error
+
+        try:
+            print("[aec] Captura y reproducción full-duplex con referencia SpeexDSP activas.")
+            notificada = False
+            while not estado["terminado"].wait(0.01):
+                if estado["interrupcion"].is_set() and not notificada:
+                    notificada = True
+                    callback_interrupcion = getattr(
+                        self, "on_interruption", None
+                    )
+                    if callback_interrupcion:
+                        callback_interrupcion()
+            if estado["interrupcion"].is_set() and not notificada:
+                callback_interrupcion = getattr(
+                    self, "on_interruption", None
+                )
+                if callback_interrupcion:
+                    callback_interrupcion()
+        finally:
+            try:
+                if stream.active:
+                    stream.stop()
+            finally:
+                stream.close(ignore_errors=False)
+
+        if estado["error"] is not None:
+            raise RuntimeError(
+                f"Falló el procesamiento del AEC: {estado['error']}"
+            ) from estado["error"]
+        if estado["desbordamientos"]:
+            print(
+                "[aec] El stream informó "
+                f"{estado['desbordamientos']} avisos de desbordamiento."
+            )
+        if self.microfono_silenciado.is_set() or not estado["capturando"]:
+            return None
+
+        audio_usuario = np.concatenate(estado["frase"]).reshape(-1)
+        audio_usuario = _remuestrear_audio(audio_usuario, SAMPLE_RATE, SR)
+        return InterrupcionVoz(
+            self.transcribir(_ajustar_nivel_audio(audio_usuario))
+        )
+
+    def _reproducir_legacy(self, audio, samplerate, dispositivo_salida):
+        """Fallback sin AEC para dispositivos que no admiten full-duplex."""
         np, sd = self.np, self.sd
         bloque = max(1, int(self.frecuencia * 0.05))
         umbral_interrupcion = max(0.0008, min(self.umbral * 1.25, 0.003))
@@ -1084,6 +1310,13 @@ class Oido:
         hablando = False
         bloques_frase = 0
         microfono_silenciado = False
+        bloques_fin_intervencion = max(
+            1,
+            round(
+                config.SILENCIO_FIN_INTERVENCION_MS
+                / (1000 * bloque / self.frecuencia)
+            ),
+        )
         sd.play(
             audio,
             samplerate=samplerate,
@@ -1116,13 +1349,21 @@ class Oido:
                                 hablando = True
                                 frase = list(previos)
                                 sd.stop()
+                                callback_interrupcion = getattr(
+                                    self, "on_interruption", None
+                                )
+                                if callback_interrupcion:
+                                    callback_interrupcion()
                         else:
                             actividad = 0
                     else:
                         frase.append(datos.copy())
                         bloques_frase += 1
                         silencio = silencio + 1 if nivel < umbral_fin_frase else 0
-                        if silencio >= 10 or bloques_frase >= 400:
+                        if (
+                            silencio >= bloques_fin_intervencion
+                            or bloques_frase >= 400
+                        ):
                             break
         except Exception:
             sd.stop()
@@ -1145,6 +1386,17 @@ class Oido:
 
     def esperar_activacion(self, al_transcribir=None):
         """Bloquea hasta oír la palabra de activación. Devuelve lo que se dijo después (puede ser '')."""
+        if config.ACTIVACION_WAKE_WORD:
+            import wake_word
+
+            if (
+                not config.PALABRAS_ACTIVACION
+                or normalizar(config.PALABRAS_ACTIVACION[0]).strip() != "jarvis"
+            ):
+                raise wake_word.WakeWordError(
+                    "El modelo Wake Word instalado detecta únicamente «JARVIS»."
+                )
+            return self._esperar_activacion_wake_word()
         while True:
             while self.pausar_escucha.is_set():
                 return ""
@@ -1152,6 +1404,11 @@ class Oido:
                 audio = self.grabar_frase()
                 if self.pausar_escucha.is_set():
                     continue
+                if audio is None:
+                    continue
+                if config.ACTIVACION_APLAUSO and es_aplauso(audio):
+                    print("[activacion] Aplauso detectado.")
+                    return ""
                 texto = self.transcribir(audio)
             if not texto:
                 continue
@@ -1163,20 +1420,74 @@ class Oido:
                     resto = norm.split(palabra, 1)[1].strip(" ,.")
                     return resto
 
-    def escuchar_continuo(self, al_transcribir=None):
+    def _esperar_activacion_wake_word(self):
+        import wake_word
+
+        spotter = wake_word.obtener_spotter()
+        bloque = max(1, int(self.frecuencia * 0.1))
+        muestras_ventana = round(SR * 0.3)
+        ventana_aplauso = self.np.zeros(0, dtype=self.np.float32)
+        with self.bloqueo_audio:
+            with self.sd.InputStream(
+                samplerate=self.frecuencia,
+                channels=1,
+                dtype="float32",
+                blocksize=bloque,
+                device=self.dispositivo,
+            ) as entrada:
+                stream = spotter.create_stream()
+                while not self.pausar_escucha.is_set():
+                    datos, desbordado = entrada.read(bloque)
+                    if desbordado:
+                        print("[wake-word] Se perdió un bloque de entrada.")
+                    if self.pausar_escucha.is_set():
+                        return ""
+                    audio = _remuestrear_audio(
+                        datos.reshape(-1), self.frecuencia, SR
+                    )
+                    spotter.accept_waveform(stream, SR, audio)
+                    while spotter.is_ready(stream):
+                        spotter.decode_stream(stream)
+                    if config.ACTIVACION_APLAUSO:
+                        ventana_aplauso = self.np.concatenate(
+                            (ventana_aplauso, audio)
+                        )[-muestras_ventana:]
+                        if es_aplauso(ventana_aplauso):
+                            print("[activacion] Aplauso detectado en espera Wake Word.")
+                            spotter.reset_stream(stream)
+                            return ""
+                    resultado = spotter.get_result(stream)
+                    if wake_word.resultado_es_jarvis(resultado):
+                        print("[wake-word] Palabra de activación detectada.")
+                        spotter.reset_stream(stream)
+                        return ""
+        return ""
+
+    def escuchar_continuo(self, al_transcribir=None, espera_max=None):
         """Escucha una frase sin requerir palabra de activación."""
         while self.pausar_escucha.is_set():
             return ""
+        timeout = float(espera_max) if espera_max is not None else 0
+        plazo = time.monotonic() + timeout if timeout > 0 else None
         while not self.pausar_escucha.is_set():
             with self.bloqueo_audio:
                 if self.pausar_escucha.is_set():
                     continue
-                audio = self.grabar_frase()
+                restante = (
+                    max(0, plazo - time.monotonic()) if plazo is not None else None
+                )
+                audio = self.grabar_frase(espera_max=restante)
                 if self.pausar_escucha.is_set():
+                    continue
+                if audio is None:
+                    if plazo is not None and time.monotonic() >= plazo:
+                        return ""
                     continue
                 texto = self.transcribir(audio)
                 if texto and al_transcribir:
                     al_transcribir(texto)
             if texto:
                 return texto.strip()
+            if plazo is not None and time.monotonic() >= plazo:
+                return ""
         return ""

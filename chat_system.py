@@ -90,6 +90,24 @@ class ChatStore:
                     "CREATE INDEX IF NOT EXISTS idx_mensajes_conversacion "
                     "ON mensajes(conversacion_id, id)"
                 )
+                conn.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS adjuntos_mensaje (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        mensaje_id INTEGER NOT NULL REFERENCES mensajes(id)
+                            ON DELETE CASCADE,
+                        nombre TEXT NOT NULL,
+                        archivo TEXT NOT NULL UNIQUE,
+                        tipo_mime TEXT NOT NULL,
+                        tamano_bytes INTEGER NOT NULL
+                    )
+                    """
+                )
+                conn.execute(
+                    "CREATE INDEX IF NOT EXISTS idx_adjuntos_mensaje "
+                    "ON adjuntos_mensaje(mensaje_id)"
+                )
+                conn.execute("PRAGMA user_version = 3")
             self._inicializado = True
 
     @staticmethod
@@ -163,7 +181,7 @@ class ChatStore:
             conversacion = self._conversacion(row)
             if conversacion is None:
                 return None
-            conversacion["mensajes"] = [
+            mensajes = [
                 dict(mensaje)
                 for mensaje in conn.execute(
                     "SELECT id, rol, contenido, created_at FROM mensajes "
@@ -171,7 +189,104 @@ class ChatStore:
                     (str(chat_id),),
                 ).fetchall()
             ]
+            adjuntos_por_mensaje = {}
+            for adjunto in conn.execute(
+                """
+                SELECT a.mensaje_id, a.nombre, a.archivo, a.tipo_mime,
+                    a.tamano_bytes
+                FROM adjuntos_mensaje a
+                JOIN mensajes m ON m.id = a.mensaje_id
+                WHERE m.conversacion_id = ?
+                ORDER BY a.id
+                """,
+                (str(chat_id),),
+            ).fetchall():
+                adjuntos_por_mensaje.setdefault(adjunto["mensaje_id"], []).append(
+                    {
+                        "nombre": adjunto["nombre"],
+                        "archivo": adjunto["archivo"],
+                        "tipo_mime": adjunto["tipo_mime"],
+                        "tamano_bytes": adjunto["tamano_bytes"],
+                    }
+                )
+            for mensaje in mensajes:
+                mensaje["adjuntos"] = adjuntos_por_mensaje.get(mensaje["id"], [])
+            conversacion["mensajes"] = mensajes
             return conversacion
+
+    def agregar_adjuntos(
+        self, chat_id: str, mensaje_id: int, adjuntos: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Asocia metadatos de archivos locales a un mensaje del chat."""
+        self.inicializar()
+        if not isinstance(adjuntos, list) or not 1 <= len(adjuntos) <= 5:
+            raise ValueError("Se requieren entre 1 y 5 adjuntos.")
+        normalizados = []
+        for adjunto in adjuntos:
+            if not isinstance(adjunto, dict):
+                raise ValueError("Los metadatos de un adjunto son inválidos.")
+            nombre = str(adjunto.get("nombre", "")).strip()
+            archivo = str(adjunto.get("archivo", "")).strip()
+            tipo_mime = str(adjunto.get("tipo_mime", "")).strip().lower()
+            tamano_bytes = adjunto.get("tamano_bytes")
+            if (
+                not nombre
+                or len(nombre) > 255
+                or not archivo
+                or len(archivo) > 255
+                or "/" in archivo
+                or "\\" in archivo
+                or archivo in {".", ".."}
+                or not tipo_mime
+                or len(tipo_mime) > 100
+                or isinstance(tamano_bytes, bool)
+                or not isinstance(tamano_bytes, int)
+                or tamano_bytes < 0
+            ):
+                raise ValueError("Los metadatos de un adjunto son inválidos.")
+            normalizados.append(
+                (nombre, archivo, tipo_mime, tamano_bytes)
+            )
+        with self._lock, self._conectar() as conn:
+            mensaje = conn.execute(
+                "SELECT 1 FROM mensajes WHERE id = ? AND conversacion_id = ?",
+                (int(mensaje_id), str(chat_id)),
+            ).fetchone()
+            if mensaje is None:
+                raise ValueError("El mensaje no pertenece a esta conversación.")
+            conn.executemany(
+                """
+                INSERT INTO adjuntos_mensaje
+                    (mensaje_id, nombre, archivo, tipo_mime, tamano_bytes)
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                [
+                    (int(mensaje_id), nombre, archivo, tipo_mime, tamano_bytes)
+                    for nombre, archivo, tipo_mime, tamano_bytes in normalizados
+                ],
+            )
+        return [
+            {
+                "nombre": nombre,
+                "archivo": archivo,
+                "tipo_mime": tipo_mime,
+                "tamano_bytes": tamano_bytes,
+            }
+            for nombre, archivo, tipo_mime, tamano_bytes in normalizados
+        ]
+
+    def obtener_adjunto(self, archivo: str) -> dict[str, Any] | None:
+        """Busca un adjunto asociado a un mensaje sin exponer rutas locales."""
+        self.inicializar()
+        with self._lock, self._conectar() as conn:
+            row = conn.execute(
+                """
+                SELECT nombre, archivo, tipo_mime, tamano_bytes
+                FROM adjuntos_mensaje WHERE archivo = ?
+                """,
+                (str(archivo),),
+            ).fetchone()
+        return dict(row) if row is not None else None
 
     def agregar_mensaje(
         self, chat_id: str, rol: str, contenido: str

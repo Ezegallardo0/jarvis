@@ -72,3 +72,29 @@ def probar_conexion(proveedor, api_key, modelo=None, timeout=15):
 def error_publico(proveedor, error, api_key=None):
     """Resume un error del proveedor y su causa sin exponer credenciales."""
     return formatear_error_publico(proveedor, error, api_key)
+
+
+def catalogo_proveedores():
+    """Describe proveedores configurables sin confundir credenciales con conexión."""
+    catalogo = [
+        {
+            "id": "ollama",
+            "nombre": "Ollama",
+            "tipo": "local",
+            "requiere_api_key": False,
+            "streaming_texto": True,
+            "herramientas": True,
+        }
+    ]
+    catalogo.extend(
+        {
+            "id": codigo,
+            "nombre": proveedor.nombre,
+            "tipo": "cloud",
+            "requiere_api_key": True,
+            "streaming_texto": proveedor.streaming_texto,
+            "herramientas": True,
+        }
+        for codigo, proveedor in PROVEEDORES.items()
+    )
+    return catalogo

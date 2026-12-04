@@ -826,22 +826,60 @@ body[data-live-state="error"] .live-reactor{border-color:var(--rd);box-shadow:0 
   .cfg-tab,.cfg-summary-card,.connection-card,.system-capability-card{transition:none}
 }
 
-#modal{
-  position:fixed;inset:0;z-index:110;background:rgba(1, 5, 12, 0.85);display:none;
-  place-items:center;backdrop-filter:blur(6px);
+.jarvis-dialog-overlay{
+  position:fixed;inset:0;z-index:180;display:grid;place-items:center;padding:18px;
+  background:rgba(1,6,12,.78);backdrop-filter:blur(18px);
+  opacity:0;visibility:hidden;transition:opacity .2s,visibility .2s
 }
-#modal .panel{
-  width:min(500px, 92vw);background:rgba(5, 20, 36, 0.95);border:1px solid var(--au);
-  border-radius:14px;padding:24px;text-align:center;box-shadow:0 0 30px var(--au-g);
+.jarvis-dialog-overlay.abierto{opacity:1;visibility:visible}
+.jarvis-dialog-card{
+  width:min(480px,94vw);padding:clamp(20px,4vw,30px);border:1px solid rgba(108,192,220,.3);
+  border-radius:20px;background:linear-gradient(145deg,rgba(11,30,47,.98),rgba(4,13,22,.99));
+  box-shadow:var(--shadow-deep),0 0 42px rgba(58,160,193,.14);
+  transform:translateY(8px) scale(.985);transition:transform .2s
 }
-#modal h2{color:var(--au);font-size:15px;letter-spacing:.2em;text-transform:uppercase;margin-bottom:10px}
-#modal p{color:var(--tx);font-size:14px;line-height:1.5;margin-bottom:20px}
-#modal .ctl{display:flex;gap:12px;justify-content:center}
-#modal button{
-  padding:8px 22px;border-radius:8px;font:inherit;font-size:12px;font-weight:600;
-  cursor:pointer;text-transform:uppercase;letter-spacing:.1em;border:1px solid var(--ln);
+.jarvis-dialog-overlay.abierto .jarvis-dialog-card{transform:translateY(0) scale(1)}
+.jarvis-dialog-mark{
+  width:40px;height:40px;margin-bottom:16px;display:grid;place-items:center;border-radius:12px;
+  border:1px solid rgba(93,198,229,.28);background:rgba(58,169,204,.08);
+  color:#9ce7f8;font:700 14px var(--f-mono);box-shadow:0 0 22px rgba(58,169,204,.08)
 }
-#modal button.pri{background:var(--au);color:#020c14;border-color:var(--au)}
+.jarvis-dialog-card h2{
+  margin:0 0 10px;color:#c5effa;font:600 13px var(--f-mono);
+  letter-spacing:.14em;text-transform:uppercase
+}
+.jarvis-dialog-message{margin:0;color:var(--tx);font-size:13px;line-height:1.55;white-space:pre-wrap}
+.jarvis-dialog-detail{
+  margin-top:12px;padding:12px;border:1px solid rgba(108,192,220,.14);border-radius:10px;
+  background:rgba(2,10,18,.48);color:#9db6c4;font-size:11px;line-height:1.55;white-space:pre-wrap
+}
+.jarvis-dialog-input{display:grid;gap:7px;margin-top:16px;color:#9db6c4;font-size:10px}
+.jarvis-dialog-input[hidden]{display:none}
+.jarvis-dialog-input input{
+  width:100%;min-height:40px;padding:9px 11px;border:1px solid var(--line-soft);border-radius:9px;
+  outline:none;background:rgba(2,9,16,.72);color:var(--tx);font:12px var(--f)
+}
+.jarvis-dialog-input input:focus{border-color:var(--cy);box-shadow:0 0 0 3px rgba(58,169,204,.08)}
+.jarvis-dialog-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:20px}
+.jarvis-dialog-actions button{
+  min-height:38px;padding:0 15px;border:1px solid var(--line-soft);border-radius:9px;
+  background:rgba(8,22,36,.78);color:var(--tx);font:600 10px var(--f-hud);cursor:pointer
+}
+.jarvis-dialog-actions button:hover{border-color:var(--cy);color:#c5effa}
+.jarvis-dialog-actions button.pri{
+  border-color:transparent;background:linear-gradient(135deg,#83dff5,#42b4db);
+  color:#06202c;font-weight:700
+}
+.jarvis-dialog-actions button.peligro{
+  border-color:rgba(255,113,137,.32);background:rgba(117,31,49,.24);color:#ffb5c2
+}
+.jarvis-dialog-actions button:focus-visible{outline:2px solid var(--cy);outline-offset:3px}
+.m-attachments{display:flex;flex-wrap:wrap;justify-content:inherit;gap:7px;margin-top:8px}
+.m-attachment{max-width:240px;padding:5px;border:1px solid rgba(108,192,220,.22);border-radius:8px;background:rgba(2,10,18,.5)}
+.m-attachment-name{display:block;max-width:220px;color:#9db6c4;font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.m-attachment-image{display:block;max-width:220px;max-height:180px;margin-top:5px;border-radius:5px;object-fit:contain}
+@media(max-width:520px){.jarvis-dialog-actions{flex-direction:column-reverse}.jarvis-dialog-actions button{width:100%}}
+@media(prefers-reduced-motion:reduce){.jarvis-dialog-overlay,.jarvis-dialog-card{transition:none}}
 
 #boot{
   position:fixed;inset:0;z-index:150;background:var(--bg);display:grid;place-items:center;
@@ -1174,14 +1212,6 @@ body[data-estado="respondiendo"] .nucleo,body[data-estado="respondiendo"] .halo{
 .ia-provider-card .key-row input,.ia-provider-card .model-field input{border-radius:8px;background:rgba(2,9,16,.72);border-color:var(--line-soft)}
 .api-key-card:focus-within{border-color:rgba(93,190,220,.42);box-shadow:var(--shadow-glow)}
 
-#modal{background:rgba(1,6,12,.76);backdrop-filter:blur(16px)}
-#modal .panel{
-  border-radius:20px;background:linear-gradient(145deg,rgba(11,30,47,.97),rgba(4,13,22,.98));
-  border-color:rgba(108,192,220,.28);box-shadow:var(--shadow-deep),0 0 38px rgba(58,160,193,.12)
-}
-#modal h2{font:600 11px var(--f-mono);letter-spacing:.16em;color:#a8dfef}
-#modal button{border-radius:9px}
-#modal button.pri{background:linear-gradient(135deg,#f1c47f,#dba95f);color:#1d170d;border-color:transparent}
 #exit-modal{
   position:fixed;inset:0;z-index:140;display:none;place-items:center;padding:20px;
   background:rgba(1,6,12,.78);backdrop-filter:blur(18px)
@@ -2186,6 +2216,17 @@ body[data-view="chats"] #chats-modal .chats-panel{
         <select id="cfg-microfono"></select>
         <label for="cfg-sensibilidad-microfono">Sensibilidad del micrófono</label>
         <div class="range-row"><input id="cfg-sensibilidad-microfono" type="range" min="0" max="100" step="5"><output id="cfg-sensibilidad-microfono-valor"></output></div>
+        <label for="cfg-silencio-fin-intervencion">Pausa para detectar el fin de una intervención (ms)</label>
+        <input id="cfg-silencio-fin-intervencion" type="number" min="400" max="2500" step="100">
+        <p class="hint">Aumentá este valor si Jarvis responde antes de que termines una idea.</p>
+        <label for="cfg-ventana-conversacion">Tiempo sin hablar antes de volver a espera (segundos; 0 = nunca)</label>
+        <input id="cfg-ventana-conversacion" type="number" min="0" max="120" step="1">
+        <label for="cfg-palabra-activacion">Palabra o frase de activación</label>
+        <input id="cfg-palabra-activacion" maxlength="40" autocomplete="off">
+        <label class="check-row"><input id="cfg-activacion-wake-word" type="checkbox"> Usar KeywordSpotter dedicado para «JARVIS»</label>
+        <p id="cfg-wake-word-status" class="hint">Modelo opcional (≈33 MB): instalalo con <code>python download_wake_word_model.py</code>. No reemplaza Sherpa STT.</p>
+        <label class="check-row"><input id="cfg-activacion-aplauso" type="checkbox"> Habilitar activación experimental por aplauso</label>
+        <p class="hint">El aplauso solo inicia la conversación; no ejecuta acciones. La detección requiere validar micrófono y parlantes reales.</p>
         <div class="settings-actions">
           <button data-test-audio="microfono">Probar Micrófono</button>
           <button data-test-audio="reconocimiento">Probar Reconocimiento</button>
@@ -2664,7 +2705,22 @@ body[data-view="chats"] #chats-modal .chats-panel{
 
       <section class="cfg-page" id="page-modelos-locales" role="tabpanel" aria-labelledby="tab-modelos-locales">
         <h3>Modelos Locales y Almacenamiento</h3>
-        <p class="hint">Descargá modelos de voz locales bajo demanda con verificación de integridad SHA-256 y configurá las carpetas de datos.</p>
+        <p class="hint">Administrá los modelos de IA de Ollama y los modelos de voz locales. Los motores que no uses permanecen inactivos.</p>
+        <section class="cfg-section-block">
+          <h4>Ollama · modelos de IA</h4>
+          <div class="settings-actions">
+            <input id="ollama-model-name" autocomplete="off" placeholder="p. ej. qwen2.5:3b" aria-label="Nombre del modelo Ollama">
+            <button id="ollama-pull" class="pri" type="button">Descargar modelo</button>
+            <button id="ollama-refresh" type="button">Actualizar</button>
+          </div>
+          <p class="hint" id="ollama-status" role="status" aria-live="polite"></p>
+          <div id="ollama-model-list" class="proj-grid" aria-live="polite"></div>
+        </section>
+        <section class="cfg-section-block" style="margin-top:12px">
+          <h4>Estado de proveedores</h4>
+          <p class="hint">Las credenciales guardadas no se consideran una conexión verificada.</p>
+          <ul id="providers-status" class="motor-list" aria-live="polite"></ul>
+        </section>
         <section class="cfg-section-block">
           <h4>Carpetas de almacenamiento</h4>
           <div class="cfg-two-col">
@@ -2698,27 +2754,32 @@ body[data-view="chats"] #chats-modal .chats-panel{
 </div>
 </main>
 
-<!-- Modal de Confirmación -->
-<div id="modal">
-  <div class="panel">
-    <h2>Confirmación Requerida</h2>
-    <p id="modal-txt"></p>
-    <div class="ctl">
-      <button id="si" class="pri">Sí, autorizo</button>
-      <button id="no">Cancelar</button>
+<div id="exit-modal" role="dialog" aria-modal="true" aria-labelledby="exit-title" aria-describedby="exit-message">
+  <div class="exit-card">
+    <div class="exit-mark" aria-hidden="true">⏻</div>
+    <h2 id="exit-title">Cerrar Jarvis</h2>
+    <p id="exit-message">¿Realmente deseas salir? Se detendrán la escucha, la voz y los servicios activos de esta sesión.</p>
+    <div class="exit-actions">
+      <button id="exit-cancel" type="button">Cancelar</button>
+      <button id="exit-confirm" class="exit-confirm" type="button">Cerrar Jarvis</button>
     </div>
   </div>
-  <div id="exit-modal" role="dialog" aria-modal="true" aria-labelledby="exit-title" aria-describedby="exit-message">
-    <div class="exit-card">
-      <div class="exit-mark" aria-hidden="true">⏻</div>
-      <h2 id="exit-title">Cerrar Jarvis</h2>
-      <p id="exit-message">¿Realmente deseas salir? Se detendrán la escucha, la voz y los servicios activos de esta sesión.</p>
-      <div class="exit-actions">
-        <button id="exit-cancel" type="button">Cancelar</button>
-        <button id="exit-confirm" class="exit-confirm" type="button">Cerrar Jarvis</button>
-      </div>
+</div>
+<div id="app-dialog" class="jarvis-dialog-overlay" role="presentation">
+  <section class="jarvis-dialog-card" role="dialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-message">
+    <div class="jarvis-dialog-mark" aria-hidden="true">J</div>
+    <h2 id="dialog-title">Confirmar acción</h2>
+    <p id="dialog-message" class="jarvis-dialog-message"></p>
+    <div id="dialog-detail" class="jarvis-dialog-detail" hidden></div>
+    <label id="dialog-input-wrap" class="jarvis-dialog-input" hidden>
+      <span id="dialog-input-label"></span>
+      <input id="dialog-input" autocomplete="off">
+    </label>
+    <div class="jarvis-dialog-actions">
+      <button id="dialog-cancel" type="button">Cancelar</button>
+      <button id="dialog-confirm" class="pri" type="button">Continuar</button>
     </div>
-  </div>
+  </section>
 </div>
 
 <script>
@@ -2739,6 +2800,68 @@ const post = async (p,b) => {
     return d;
   }catch(e){ setEstado('desconectado', e.message || 'No se pudo completar la acción.'); return null; }
 };
+let finalizarDialogoActivo = null;
+function dialogoJarvis({
+  titulo,
+  mensaje,
+  detalle = '',
+  tipo = 'confirm',
+  textoConfirmar = 'Continuar',
+  textoCancelar = 'Cancelar',
+  valorInicial = '',
+  etiquetaEntrada = ''
+}){
+  if(finalizarDialogoActivo) finalizarDialogoActivo(null);
+  const overlay = $('app-dialog');
+  const entrada = $('dialog-input');
+  const esEntrada = tipo === 'prompt';
+  $('dialog-title').textContent = titulo;
+  $('dialog-message').textContent = mensaje;
+  $('dialog-detail').textContent = detalle;
+  $('dialog-detail').hidden = !detalle;
+  $('dialog-input-wrap').hidden = !esEntrada;
+  $('dialog-input-label').textContent = etiquetaEntrada;
+  entrada.value = valorInicial;
+  $('dialog-cancel').textContent = textoCancelar;
+  $('dialog-confirm').textContent = textoConfirmar;
+  $('dialog-confirm').classList.toggle('peligro', tipo === 'danger');
+  overlay.classList.add('abierto');
+  return new Promise(resolve => {
+    let terminado = false;
+    const cerrar = valor => {
+      if(terminado) return;
+      terminado = true;
+      overlay.classList.remove('abierto');
+      document.removeEventListener('keydown', alPresionarTecla);
+      $('dialog-confirm').onclick = null;
+      $('dialog-cancel').onclick = null;
+      overlay.onclick = null;
+      if(finalizarDialogoActivo === cerrar) finalizarDialogoActivo = null;
+      resolve(valor);
+    };
+    const alPresionarTecla = evento => {
+      if(evento.key === 'Escape'){
+        evento.preventDefault();
+        cerrar(esEntrada ? null : false);
+      }else if(evento.key === 'Enter' && esEntrada){
+        evento.preventDefault();
+        $('dialog-confirm').click();
+      }
+    };
+    finalizarDialogoActivo = cerrar;
+    $('dialog-confirm').onclick = () => {
+      const valor = esEntrada ? entrada.value.trim() : true;
+      cerrar(esEntrada && !valor ? null : valor);
+    };
+    $('dialog-cancel').onclick = () => cerrar(esEntrada ? null : false);
+    overlay.onclick = evento => {
+      if(evento.target === overlay) cerrar(esEntrada ? null : false);
+    };
+    document.addEventListener('keydown', alPresionarTecla);
+    (esEntrada ? entrada : $('dialog-cancel')).focus();
+    if(esEntrada) entrada.select();
+  });
+}
 
 $('cfg-ai-fallback').onchange = () => {
   const alternativo = $('cfg-ai-fallback').value;
@@ -2849,7 +2972,9 @@ actualizarBotonSonidos();
 const ESTADOS = {
   espera:'En espera', escuchando:'Escuchando…',
   pensando:'Procesando…', respondiendo:'Respondiendo…',
-  hablando:'Respondiendo…', error:'Error', desconectado:'Desconectado'
+  hablando:'Hablando · podés interrumpir', interrumpido:'Interrumpido · escuchando',
+  pausado:'Micrófono pausado', detenido:'Cerrando Jarvis',
+  error:'Error', desconectado:'Desconectado'
 };
 let estadoActual = 'espera';
 function setEstado(v, texto){
@@ -2971,7 +3096,7 @@ function escribir(el, texto){
     if(i >= texto.length) clearInterval(t);
   }, 16);
 }
-function addMsg(rol, texto, voz, solicitudId=null, error=false, optimista=false){
+function addMsg(rol, texto, voz, solicitudId=null, error=false, optimista=false, adjuntos=[]){
   if(rol === 'usuario' && solicitudId && mensajesSolicitados.has(solicitudId)){
     actualizarEstadoSolicitud(solicitudId, 'en_cola');
     return mensajesSolicitados.get(solicitudId);
@@ -2983,6 +3108,28 @@ function addMsg(rol, texto, voz, solicitudId=null, error=false, optimista=false)
   const t = document.createElement('span');
   d.append(s, t); $('log').append(d);
   if(rol === 'usuario') t.textContent = texto; else escribir(t, texto);
+  if(Array.isArray(adjuntos) && adjuntos.length){
+    const contenedorAdjuntos = document.createElement('div');
+    contenedorAdjuntos.className = 'm-attachments';
+    for(const adjunto of adjuntos){
+      const tarjeta = document.createElement('div');
+      tarjeta.className = 'm-attachment';
+      const nombre = document.createElement('span');
+      nombre.className = 'm-attachment-name';
+      nombre.textContent = adjunto.nombre || 'Archivo adjunto';
+      tarjeta.append(nombre);
+      if(tiposImagenAdjuntos.has(adjunto.tipo_mime) && adjunto.archivo){
+        const imagen = document.createElement('img');
+        imagen.className = 'm-attachment-image';
+        imagen.alt = `Imagen adjunta: ${adjunto.nombre || 'archivo'}`;
+        imagen.loading = 'lazy';
+        imagen.src = `/attachments/${encodeURIComponent(adjunto.archivo)}?t=${encodeURIComponent(T)}`;
+        tarjeta.append(imagen);
+      }
+      contenedorAdjuntos.append(tarjeta);
+    }
+    d.append(contenedorAdjuntos);
+  }
   if($('dash-actividad') && texto){
     const li = document.createElement('li');
     li.textContent = `${rol === 'usuario' ? 'Vos' : NOMBRE}: ${texto.slice(0, 90)}`;
@@ -3148,7 +3295,7 @@ const manejadores = {
   },
   msg: d => {
     if(d.chat_id && d.chat_id !== chatActualId) return;
-    addMsg(d.rol, d.texto, d.voz, d.solicitud_id, d.error);
+    addMsg(d.rol, d.texto, d.voz, d.solicitud_id, d.error, false, d.adjuntos || []);
     if(d.chat_id) cargarChatsHud().catch(error => {
       $('chats-status').textContent = error.message;
     });
@@ -3198,8 +3345,27 @@ const manejadores = {
   info: d => { pintarInfo(d); },
   ajustes: () => abrirAjustes(),
   pantalla: d => { pintarPantalla(!!d.on, false); sub('vision', d.on ? 'ok' : '', d.on ? 'habilitada' : 'desactivada'); },
-  confirmar: d => { confirmacionActualId = d.confirmacion_id; sonidoEvento('notificacion'); $('modal-txt').textContent = d.texto; $('modal').style.display = 'grid'; },
-  confirmar_fin: d => { if(!d.confirmacion_id || confirmacionActualId === d.confirmacion_id) confirmacionActualId = null; $('modal').style.display = 'none'; },
+  confirmar: d => {
+    const id = d.confirmacion_id;
+    confirmacionActualId = id;
+    sonidoEvento('notificacion');
+    dialogoJarvis({
+      titulo:'Autorización requerida',
+      mensaje:d.texto,
+      textoConfirmar:'Sí, autorizar',
+      tipo:'confirm'
+    }).then(aceptada => {
+      if(confirmacionActualId !== id) return;
+      confirmacionActualId = null;
+      post('/confirm', {ok:aceptada === true, confirmacion_id:id});
+    });
+  },
+  confirmar_fin: d => {
+    if(!d.confirmacion_id || confirmacionActualId === d.confirmacion_id){
+      confirmacionActualId = null;
+      if(finalizarDialogoActivo) finalizarDialogoActivo(false);
+    }
+  },
   detencion: d => {
     $('btn-detener').disabled = !!d.activa;
     $('btn-detener').title = d.activa ? 'Deteniendo automatización...' : 'Detener automatización';
@@ -3257,7 +3423,11 @@ es.onopen = () => {
 
 /* ---------- Entrada por voz y adjuntos ---------- */
 $('btn-adjunto').onclick = () => $('archivo-adjunto').click();
-const adjuntosPendientes = [];
+const adjuntosPendientesPorChat = new Map();
+let adjuntosPendientes = [];
+const tiposImagenAdjuntos = new Set([
+  'image/bmp','image/gif','image/jpeg','image/png','image/webp'
+]);
 const extensionesAdjuntos = new Set([
   '.c','.cfg','.cpp','.css','.csv','.h','.hpp','.html','.ini','.java','.js',
   '.jsx','.json','.log','.md','.php','.py','.sql','.ts','.tsx','.txt','.xml',
@@ -3271,6 +3441,15 @@ const extensionesTextoAdjuntos = new Set([
 ]);
 function bytesLegibles(bytes){
   return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
+}
+async function archivoEnBase64(file){
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binario = '';
+  const tamanoBloque = 0x8000;
+  for(let inicio = 0; inicio < bytes.length; inicio += tamanoBloque){
+    binario += String.fromCharCode(...bytes.subarray(inicio, inicio + tamanoBloque));
+  }
+  return btoa(binario);
 }
 function renderizarAdjuntos(){
   const lista = $('chat-attachments');
@@ -3295,6 +3474,7 @@ function renderizarAdjuntos(){
     quitar.onclick = () => {
       if(adjunto.previewUrl) URL.revokeObjectURL(adjunto.previewUrl);
       adjuntosPendientes.splice(indice, 1);
+      if(chatActualId) adjuntosPendientesPorChat.set(chatActualId, adjuntosPendientes);
       renderizarAdjuntos();
     };
     encabezado.append(nombre, meta, quitar);
@@ -3346,18 +3526,10 @@ async function agregarArchivos(archivos){
         ? URL.createObjectURL(file)
         : null;
       adjuntosPendientes.push({file, extension, preview, previewUrl});
+      if(chatActualId) adjuntosPendientesPorChat.set(chatActualId, adjuntosPendientes);
       $('chat-input-hint').textContent = 'Adjunto preparado; revisá la vista previa antes de enviarlo.';
     }catch(error){
       $('chat-input-hint').textContent = `${file.name}: no es texto UTF-8 válido y no se adjuntó.`;
-    }
-    async function archivoEnBase64(file){
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      let binario = '';
-      const tamanoBloque = 0x8000;
-      for(let inicio = 0; inicio < bytes.length; inicio += tamanoBloque){
-        binario += String.fromCharCode(...bytes.subarray(inicio, inicio + tamanoBloque));
-      }
-      return btoa(binario);
     }
   }
   renderizarAdjuntos();
@@ -3459,11 +3631,42 @@ $('chat-form').onsubmit = async evento => {
     setEstado('desconectado', $('chat-input-hint').textContent);
     return;
   }
-  if(!confirm(
-    `Se guardará una copia local. El texto extraído se enviará al proveedor de IA para responder; las imágenes, si se adjuntan, solo se analizan con Ollama local. Archivos: ${adjuntosPendientes.map(a => a.file.name).join(', ')}. ¿Continuar?`
-  )) return;
+  const chatEnvioId = chatActualId;
+  const archivosEnvio = [...adjuntosPendientes];
+  let politica;
+  try{
+    politica = await apiGet('/api/attachment-policy');
+  }catch(error){
+    $('chat-input-hint').textContent = `No pude verificar la política de privacidad: ${error.message}`;
+    return;
+  }
+  const proveedor = politica.nombre_proveedor || politica.proveedor || 'proveedor activo';
+  const proveedoresExternos = [
+    politica.proveedor !== 'ollama' || !politica.ollama_local
+      ? politica.nombre_proveedor
+      : '',
+    politica.alternativa
+      && (politica.alternativa !== 'ollama' || !politica.ollama_local)
+      ? politica.nombre_alternativa || politica.alternativa
+      : ''
+  ].filter(Boolean);
+  const destinoTexto = proveedoresExternos.length
+    ? `El texto extraído y la descripción visual local pueden enviarse a ${proveedoresExternos.join(' o ')} para redactar la respuesta.`
+    : 'El texto extraído y la descripción visual se procesarán con Ollama local.';
+  const politicaImagen = politica.ollama_local
+    ? `Los bytes de imagen se procesan solo con Ollama local (${politica.modelo_vision || 'modelo de visión configurado'}); no se envían al proveedor de chat.`
+    : 'Ollama apunta a un host no local: por privacidad, Jarvis bloqueará el análisis de imagen y no enviará sus bytes.';
+  const politicaAceptada = await dialogoJarvis({
+    titulo:'Privacidad de archivos',
+    mensaje:`Se guardará una copia local en los datos de Jarvis y se vinculará a este chat. ${destinoTexto}`,
+    detalle:`${politicaImagen} Si el análisis local falla, Jarvis conservará el adjunto e informará la limitación sin enviar su contenido al proveedor. Proveedor de chat activo: ${proveedor}. Archivos: ${archivosEnvio.map(a => a.file.name).join(', ')}.`,
+    textoConfirmar:'Adjuntar y enviar',
+    tipo:'confirm'
+  });
+  if(!politicaAceptada) return;
   boton.disabled = true;
   boton.textContent = 'Enviando…';
+  envioTextoEnCurso = true;
   $('chat-input-hint').textContent = adjuntaArchivos ? 'Validando y extrayendo archivos localmente…' : 'Enviando al Core de JARVIS…';
   const solicitudId = crearIdSolicitud();
   try{
@@ -3471,14 +3674,14 @@ $('chat-form').onsubmit = async evento => {
       method:'POST', headers:H, body:JSON.stringify(adjuntaArchivos
         ? {
             pregunta:texto,
-            chat_id:chatActualId,
+            chat_id:chatEnvioId,
             solicitud_id:solicitudId,
-            archivos:await Promise.all(adjuntosPendientes.map(async adjunto => ({
+            archivos:await Promise.all(archivosEnvio.map(async adjunto => ({
               nombre:adjunto.file.name,
               contenido_b64:await archivoEnBase64(adjunto.file)
             })))
           }
-        : {texto, chat_id:chatActualId})
+        : {texto, chat_id:chatEnvioId})
     });
     if(r.status === 403){
       throw new Error('La sesión del HUD no es válida. Cerrá esta ventana y abrí JARVIS desde run.vbs.');
@@ -3486,13 +3689,16 @@ $('chat-form').onsubmit = async evento => {
     const tipo = r.headers.get('content-type') || '';
     const d = tipo.includes('application/json') ? await r.json() : {error: await r.text()};
     if(!r.ok || d.ok === false) throw new Error(d.error || `Error HTTP ${r.status}`);
-    campo.value = '';
+    if(chatActualId === chatEnvioId) campo.value = '';
     if(adjuntaArchivos){
-      adjuntosPendientes.forEach(adjunto => {
+      archivosEnvio.forEach(adjunto => {
         if(adjunto.previewUrl) URL.revokeObjectURL(adjunto.previewUrl);
       });
-      adjuntosPendientes.length = 0;
-      renderizarAdjuntos();
+      adjuntosPendientesPorChat.delete(chatEnvioId);
+      if(chatActualId === chatEnvioId){
+        adjuntosPendientes = [];
+        renderizarAdjuntos();
+      }
     }
     $('chat-input-hint').textContent = 'Mensaje recibido · Enter para enviar · Shift + Enter para una nueva línea';
     campo.focus();
@@ -3501,6 +3707,7 @@ $('chat-form').onsubmit = async evento => {
   }finally{
     boton.disabled = false;
     boton.textContent = 'Enviar';
+    envioTextoEnCurso = false;
   }
 };
 $('chat-input').onkeydown = evento => {
@@ -3509,8 +3716,6 @@ $('chat-input').onkeydown = evento => {
     $('chat-form').requestSubmit();
   }
 };
-$('si').onclick = () => { post('/confirm', {ok:true, confirmacion_id:confirmacionActualId}); $('modal').style.display = 'none'; };
-$('no').onclick = () => { post('/confirm', {ok:false, confirmacion_id:confirmacionActualId}); $('modal').style.display = 'none'; };
 document.querySelectorAll('[data-sp]').forEach(b => b.onclick = () => post('/spotify', {accion: b.dataset.sp}));
 
 $('btn-ajustes').onclick = () => abrirAjustes();
@@ -3537,11 +3742,17 @@ $('btn-detener').onclick = async () => {
   }
 };
 const modalSalir = $('exit-modal');
+let jarvisCerrado = false;
 function ocultarConfirmacionSalir(){
+  if(jarvisCerrado){
+    window.close();
+    return;
+  }
   modalSalir.classList.remove('abierto');
   $('btn-salir').focus();
 }
 $('btn-salir').onclick = () => {
+  jarvisCerrado = false;
   $('exit-message').textContent = '¿Realmente deseas salir? Se detendrán la escucha, la voz y los servicios activos de esta sesión.';
   $('exit-confirm').disabled = false;
   $('exit-confirm').textContent = 'Cerrar Jarvis';
@@ -3562,7 +3773,12 @@ $('exit-confirm').onclick = async () => {
   boton.disabled = true;
   boton.textContent = 'Cerrando…';
   const resultado = await post('/accion', {nombre:'salir'});
-  if(!resultado){
+  if(resultado){
+    jarvisCerrado = true;
+    $('exit-message').textContent = 'JARVIS se está cerrando. Si el navegador no permite cerrar esta ventana automáticamente, usa “Cerrar ventana”.';
+    $('exit-cancel').textContent = 'Cerrar ventana';
+    setTimeout(() => window.close(), 150);
+  }else{
     boton.disabled = false;
     boton.textContent = 'Cerrar Jarvis';
     $('exit-message').textContent = 'No se pudo completar el cierre. La aplicación sigue abierta; inténtalo de nuevo.';
@@ -3680,7 +3896,7 @@ function mostrarPaginaConfiguracion(nombre){
   });
   if(nombre === 'memoria' && typeof cargarMemoriaHud === 'function') cargarMemoriaHud();
   if(nombre === 'proyectos' && typeof cargarProyectosHud === 'function') cargarProyectosHud();
-  if(nombre === 'modelos-locales' && typeof cargarModelosLocalesHud === 'function') cargarModelosLocalesHud();
+  if(nombre === 'modelos-locales' && typeof actualizarModelosHud === 'function') actualizarModelosHud();
   if(nombre === 'habilidades' && typeof cargarHabilidadesHud === 'function') cargarHabilidadesHud();
   if(nombre === 'automatizaciones' && typeof cargarAutomatizacionesHud === 'function') cargarAutomatizacionesHud();
   if(nombre === 'agentes' && typeof cargarAgentesHud === 'function') cargarAgentesHud();
@@ -3899,6 +4115,16 @@ async function abrirAjustes(pagina='general', cambiarNav=true){
 
     llenarSelect('cfg-microfono', d.microfonos, d.microfono, 'Predeterminado de Windows');
     $('cfg-sensibilidad-microfono').value = d.microfono_sensibilidad ?? 60;
+    $('cfg-silencio-fin-intervencion').value = d.silencio_fin_intervencion_ms ?? 1000;
+    $('cfg-ventana-conversacion').value = d.ventana_conversacion_seg ?? 30;
+    $('cfg-palabra-activacion').value = d.palabra_activacion || 'jarvis';
+    $('cfg-activacion-wake-word').checked = d.activacion_wake_word === true;
+    $('cfg-activacion-wake-word').dataset.modelInstalled =
+      d.wake_word_model_instalado === true ? 'true' : 'false';
+    $('cfg-wake-word-status').textContent = d.wake_word_model_instalado
+      ? 'Modelo dedicado verificado. La activación Wake Word queda disponible.'
+      : 'Modelo opcional (~33 MB): instalalo con `python download_wake_word_model.py`. No reemplaza Sherpa STT.';
+    $('cfg-activacion-aplauso').checked = d.activacion_aplauso === true;
     llenarSelect('cfg-salida', d.salidas, d.salida, 'Predeterminada de Windows');
     $('cfg-proveedor').value = d.proveedor;
     $('cfg-permiso-control').checked = d.permiso_control_pc === true;
@@ -3990,6 +4216,14 @@ $('cfg-proveedor').onchange = () => {
   const proveedor = $('cfg-proveedor').value;
   $('cfg-ai-active').textContent = `Proveedor seleccionado: ${proveedor} · ${modeloDeProveedor(proveedor, configuracionFormulario())}`;
 };
+$('cfg-activacion-wake-word').onchange = () => {
+  const control = $('cfg-activacion-wake-word');
+  if(control.checked && control.dataset.modelInstalled !== 'true'){
+    control.checked = false;
+    $('cfg-wake-word-status').textContent =
+      'Instalá primero el modelo con `python download_wake_word_model.py`; la opción sigue desactivada.';
+  }
+};
 $('cfg-sonidos-activos').onchange = () => establecerSonidos($('cfg-sonidos-activos').checked);
 
 function actualizarEtiquetasVolumen(){
@@ -4011,6 +4245,11 @@ function configuracionFormulario(){
     nombre_usuario:$('cfg-nombre-usuario').value,
     microfono:$('cfg-microfono').value,
     microfono_sensibilidad:Number($('cfg-sensibilidad-microfono').value),
+    silencio_fin_intervencion_ms:Number($('cfg-silencio-fin-intervencion').value),
+    ventana_conversacion_seg:Number($('cfg-ventana-conversacion').value),
+    palabra_activacion:$('cfg-palabra-activacion').value,
+    activacion_wake_word:$('cfg-activacion-wake-word').checked,
+    activacion_aplauso:$('cfg-activacion-aplauso').checked,
     salida:$('cfg-salida').value,
     proveedor:$('cfg-proveedor').value,
     permiso_control_pc:$('cfg-permiso-control').checked,
@@ -4303,7 +4542,14 @@ async function cargarChatsHud(){
     renombrar.type = 'button';
     renombrar.textContent = 'Título';
     renombrar.onclick = async () => {
-      const nuevo = prompt('Nuevo título del chat:', chat.titulo);
+      const nuevo = await dialogoJarvis({
+        tipo:'prompt',
+        titulo:'Renombrar conversación',
+        mensaje:'Elegí un título para esta conversación.',
+        etiquetaEntrada:'Título',
+        valorInicial:chat.titulo,
+        textoConfirmar:'Guardar'
+      });
       if(nuevo === null) return;
       const resultado = await post('/api/chats', {action:'rename', id:chat.id, titulo:nuevo});
       if(resultado) cargarChatsHud();
@@ -4313,10 +4559,25 @@ async function cargarChatsHud(){
     eliminar.className = 'peligro';
     eliminar.textContent = 'Eliminar';
     eliminar.onclick = async () => {
-      if(!confirm(`¿Eliminar permanentemente «${chat.titulo}» y sus mensajes?`)) return;
+      if(!await dialogoJarvis({
+        tipo:'danger',
+        titulo:'Eliminar conversación',
+        mensaje:`Se eliminarán permanentemente «${chat.titulo}» y sus mensajes locales.`,
+        detalle:'Esta acción no se puede deshacer.',
+        textoConfirmar:'Eliminar'
+      })) return;
       const resultado = await post('/api/chats', {action:'delete', id:chat.id});
       if(resultado){
+        if(resultado.aviso) setEstado('error', resultado.aviso);
+        const adjuntosChat = adjuntosPendientesPorChat.get(chat.id) || [];
+        adjuntosChat.forEach(adjunto => {
+          if(adjunto.previewUrl) URL.revokeObjectURL(adjunto.previewUrl);
+        });
+        adjuntosPendientesPorChat.delete(chat.id);
         if(chat.id === chatActualId){
+          chatActualId = '';
+          adjuntosPendientes = [];
+          renderizarAdjuntos();
           const siguientes = await apiGet('/api/chats');
           if(siguientes.chats.length){
             const abierto = await post('/api/chats', {action:'open', id:siguientes.chats[0].id});
@@ -4335,11 +4596,22 @@ async function cargarChatsHud(){
   }
 }
 function mostrarChat(chat, irAChat=false){
+  if(chatActualId) adjuntosPendientesPorChat.set(chatActualId, adjuntosPendientes);
   chatActualId = chat.id;
+  adjuntosPendientes = adjuntosPendientesPorChat.get(chatActualId) || [];
+  renderizarAdjuntos();
   localStorage.setItem('jarvis-chat-id', chatActualId);
   $('log').replaceChildren();
   for(const mensaje of chat.mensajes || []){
-    addMsg(mensaje.rol === 'user' ? 'usuario' : 'jarvis', mensaje.contenido, false);
+    addMsg(
+      mensaje.rol === 'user' ? 'usuario' : 'jarvis',
+      mensaje.contenido,
+      false,
+      null,
+      false,
+      false,
+      mensaje.adjuntos || []
+    );
   }
   $('chats-modal').classList.remove('abierto');
   if(irAChat){
@@ -4382,16 +4654,36 @@ async function cargarMemoriaHud(){
     const btn = document.createElement('button');
     btn.type = 'button'; btn.textContent = 'Eliminar';
     btn.onclick = async () => {
-      if(!confirm(`¿Eliminar permanentemente el recuerdo «${item.titulo || item.contenido}»?`)) return;
+      if(!await dialogoJarvis({
+        tipo:'danger',
+        titulo:'Eliminar recuerdo',
+        mensaje:`¿Eliminar permanentemente «${item.titulo || item.contenido}»?`,
+        detalle:'Esta acción no se puede deshacer.',
+        textoConfirmar:'Eliminar'
+      })) return;
       await post('/api/memory', {action:'delete', id:item.id});
       cargarMemoriaHud();
     };
     const editar = document.createElement('button');
     editar.type = 'button'; editar.textContent = 'Modificar';
     editar.onclick = async () => {
-      const titulo = prompt('Título del recuerdo:', item.titulo || '');
+      const titulo = await dialogoJarvis({
+        tipo:'prompt',
+        titulo:'Editar recuerdo',
+        mensaje:'Actualizá el título del recuerdo.',
+        etiquetaEntrada:'Título',
+        valorInicial:item.titulo || '',
+        textoConfirmar:'Continuar'
+      });
       if(titulo === null) return;
-      const contenido = prompt('Contenido del recuerdo:', item.contenido);
+      const contenido = await dialogoJarvis({
+        tipo:'prompt',
+        titulo:'Editar recuerdo',
+        mensaje:'Actualizá el contenido del recuerdo.',
+        etiquetaEntrada:'Contenido',
+        valorInicial:item.contenido,
+        textoConfirmar:'Guardar'
+      });
       if(contenido === null) return;
       const actualizado = await post('/api/memory', {
         action:'update', id:item.id, titulo, contenido
@@ -4468,7 +4760,13 @@ async function cargarAgentesHud(){
       eliminar.type = 'button';
       eliminar.textContent = 'Eliminar';
       eliminar.onclick = async () => {
-        if(confirm(`¿Eliminar permanentemente el agente «${agente.nombre}»?`)){
+        if(await dialogoJarvis({
+          tipo:'danger',
+          titulo:'Eliminar agente',
+          mensaje:`¿Eliminar permanentemente el agente «${agente.nombre}»?`,
+          detalle:'Se eliminarán también sus datos locales asociados.',
+          textoConfirmar:'Eliminar'
+        })){
           await post('/api/agents', {action:'delete', id:agente.id});
           cargarAgentesHud();
         }
@@ -4666,9 +4964,23 @@ async function cargarProyectosHud(){
       bEdit.type = 'button';
       bEdit.textContent = 'Editar';
       bEdit.onclick = async () => {
-        const nuevoContenido = prompt('Descripción del proyecto:', item.contenido);
+        const nuevoContenido = await dialogoJarvis({
+          tipo:'prompt',
+          titulo:'Editar proyecto',
+          mensaje:'Actualizá la descripción del proyecto.',
+          etiquetaEntrada:'Descripción',
+          valorInicial:item.contenido,
+          textoConfirmar:'Continuar'
+        });
         if(nuevoContenido === null) return;
-        const nuevoEstado = prompt('Estado (activo, en_progreso, pausado, completado):', item.metadata?.estado || 'activo');
+        const nuevoEstado = await dialogoJarvis({
+          tipo:'prompt',
+          titulo:'Estado del proyecto',
+          mensaje:'Ingresá uno de estos estados: activo, en_progreso, pausado o completado.',
+          etiquetaEntrada:'Estado',
+          valorInicial:item.metadata?.estado || 'activo',
+          textoConfirmar:'Guardar'
+        });
         if(nuevoEstado === null) return;
         await post('/api/memory', {
           action:'update', id:item.id, contenido:nuevoContenido, metadata:{estado:nuevoEstado}
@@ -4680,7 +4992,13 @@ async function cargarProyectosHud(){
       bDel.className = 'peligro';
       bDel.textContent = 'Eliminar';
       bDel.onclick = async () => {
-        if(!confirm(`¿Eliminar el proyecto «${h4.textContent}»?`)) return;
+        if(!await dialogoJarvis({
+          tipo:'danger',
+          titulo:'Eliminar proyecto',
+          mensaje:`¿Eliminar el proyecto «${h4.textContent}»?`,
+          detalle:'Se eliminará de la memoria local de Jarvis.',
+          textoConfirmar:'Eliminar'
+        })) return;
         await post('/api/memory', {action:'delete', id:item.id});
         cargarProyectosHud();
       };
@@ -4755,7 +5073,6 @@ async function cargarModelosLocalesHud(){
     if($('models-status')) $('models-status').textContent = e.message;
   }
 }
-if($('models-refresh')) $('models-refresh').onclick = cargarModelosLocalesHud;
 if($('models-save-dirs')) $('models-save-dirs').onclick = async () => {
   const res = await post('/api/models', {
     action:'set_dirs',
@@ -4764,6 +5081,187 @@ if($('models-save-dirs')) $('models-save-dirs').onclick = async () => {
   });
   if(res && $('models-status')) $('models-status').textContent = `Carpetas actualizadas: ${res.models_dir}`;
 };
+
+const formatearTamanoModelo = bytes => {
+  const valor = Number(bytes) || 0;
+  if(valor < 1024) return `${valor} B`;
+  const unidades = ['KB','MB','GB','TB'];
+  let tamano = valor;
+  let unidad = -1;
+  do{ tamano /= 1024; unidad++; }while(tamano >= 1024 && unidad < unidades.length - 1);
+  return `${tamano.toFixed(1)} ${unidades[unidad]}`;
+};
+async function cargarEstadoProveedoresHud(){
+  const lista = $('providers-status');
+  if(!lista) return;
+  const d = await apiGet('/api/providers');
+  lista.replaceChildren();
+  for(const proveedor of d.providers || []){
+    const fila = document.createElement('li');
+    const nombre = document.createElement('strong');
+    nombre.textContent = proveedor.nombre;
+    const estado = document.createElement('span');
+    const etiquetas = {
+      connected:'Conectado',
+      available:'Disponible',
+      unavailable:'No disponible',
+      configured:'Credenciales guardadas; conexión sin verificar',
+      not_configured:'No configurado',
+      error:'Error de conexión',
+    };
+    estado.textContent = `${proveedor.active ? 'Activo · ' : ''}${etiquetas[proveedor.status] || 'Sin verificar'}`;
+    fila.append(nombre, document.createTextNode(' — '), estado);
+    lista.append(fila);
+  }
+}
+async function cargarOllamaHud(){
+  const lista = $('ollama-model-list');
+  if(!lista) return;
+  const estado = $('ollama-status');
+  try{
+    const d = await apiGet('/api/ollama');
+    if(!d.available){
+      if(estado) estado.textContent = `Ollama no está disponible en ${d.host}: ${d.error || 'iniciá el servicio y volvé a intentar.'}`;
+      lista.replaceChildren();
+      return;
+    }
+    if(estado) estado.textContent = `${d.models.length} modelo(s) instalado(s) · ${d.host}`;
+    lista.replaceChildren();
+    for(const modelo of d.models){
+      const card = document.createElement('article');
+      card.className = 'proj-card';
+      const cabecera = document.createElement('div');
+      cabecera.className = 'proj-card-head';
+      const titulo = document.createElement('h4');
+      titulo.textContent = modelo.name;
+      const badge = document.createElement('span');
+      badge.className = 'proj-badge';
+      badge.textContent = modelo.name === d.selected_model
+        ? 'Seleccionado'
+        : modelo.running ? 'En memoria' : 'Instalado';
+      cabecera.append(titulo, badge);
+      const info = document.createElement('p');
+      info.className = 'hint';
+      info.textContent = [
+        modelo.parameter_size || modelo.family,
+        modelo.quantization,
+        formatearTamanoModelo(modelo.size),
+        modelo.size_vram ? `${formatearTamanoModelo(modelo.size_vram)} VRAM` : '',
+      ].filter(Boolean).join(' · ');
+      const acciones = document.createElement('div');
+      acciones.className = 'settings-actions';
+      if(modelo.name !== d.selected_model){
+        const seleccionar = document.createElement('button');
+        seleccionar.type = 'button';
+        seleccionar.textContent = 'Usar modelo';
+        seleccionar.onclick = async () => {
+          const resultado = await post('/api/ollama', {action:'select', model:modelo.name});
+          if(resultado){
+            if(estado) estado.textContent = `Modelo activo: ${resultado.model}`;
+            cargarOllamaHud();
+          }
+        };
+        acciones.append(seleccionar);
+      }
+      if(modelo.running){
+        const liberar = document.createElement('button');
+        liberar.type = 'button';
+        liberar.textContent = 'Liberar memoria';
+        liberar.onclick = async () => {
+          const resultado = await post('/api/ollama', {action:'unload', model:modelo.name});
+          if(resultado) cargarOllamaHud();
+        };
+        acciones.append(liberar);
+      }
+      const detalle = document.createElement('button');
+      detalle.type = 'button';
+      detalle.textContent = 'Detalles';
+      detalle.onclick = async () => {
+        const resultado = await post('/api/ollama', {action:'show', model:modelo.name});
+        if(resultado && estado){
+          const capacidades = resultado.model.capabilities.join(', ') || 'no informadas';
+          estado.textContent = `${modelo.name} · Formato ${resultado.model.format || 'desconocido'} · Capacidades: ${capacidades}`;
+        }
+      };
+      acciones.append(detalle);
+      if(modelo.name !== d.selected_model){
+        const eliminar = document.createElement('button');
+        eliminar.type = 'button';
+        eliminar.className = 'peligro';
+        eliminar.textContent = 'Eliminar';
+        eliminar.onclick = async () => {
+          if(!await dialogoJarvis({
+            tipo:'danger',
+            titulo:'Eliminar modelo local',
+            mensaje:`¿Eliminar el modelo ${modelo.name} de Ollama?`,
+            detalle:'El modelo se borrará del almacenamiento local de Ollama.',
+            textoConfirmar:'Eliminar'
+          })) return;
+          const resultado = await post('/api/ollama', {action:'delete', model:modelo.name});
+          if(resultado) cargarOllamaHud();
+        };
+        acciones.append(eliminar);
+      }
+      card.append(cabecera, info, acciones);
+      lista.append(card);
+    }
+    const descargas = d.pulls || [];
+    const activa = descargas.find(job => ['queued','downloading'].includes(job.status));
+    if(activa && estado){
+      const porcentaje = activa.total
+        ? ` (${Math.floor(100 * activa.completed / activa.total)}%)`
+        : '';
+      estado.textContent = `Descargando ${activa.model}${porcentaje}`;
+      sondearDescargaOllamaHud(activa.id);
+    }
+  }catch(error){
+    if(estado) estado.textContent = error.message;
+  }
+}
+async function sondearDescargaOllamaHud(id){
+  try{
+    const resultado = await post('/api/ollama', {action:'pull_status', id});
+    if(!resultado) return;
+    const job = resultado.job;
+    const estado = $('ollama-status');
+    if(job.status === 'completed'){
+      if(estado) estado.textContent = `Modelo ${job.model} descargado.`;
+      cargarOllamaHud();
+    }else if(job.status === 'error'){
+      if(estado) estado.textContent = `No se pudo descargar ${job.model}: ${job.error}`;
+      cargarOllamaHud();
+    }else{
+      const porcentaje = job.total ? ` (${Math.floor(100 * job.completed / job.total)}%)` : '';
+      if(estado) estado.textContent = `Descargando ${job.model}${porcentaje}`;
+      setTimeout(() => sondearDescargaOllamaHud(id), 900);
+    }
+  }catch(error){
+    if($('ollama-status')) $('ollama-status').textContent = error.message;
+  }
+}
+async function actualizarModelosHud(){
+  cargarModelosLocalesHud();
+  cargarOllamaHud();
+  try{
+    await cargarEstadoProveedoresHud();
+  }catch(error){
+    if($('ollama-status')) $('ollama-status').textContent = error.message;
+  }
+}
+if($('ollama-refresh')) $('ollama-refresh').onclick = actualizarModelosHud;
+if($('ollama-pull')) $('ollama-pull').onclick = async () => {
+  const modelo = ($('ollama-model-name')?.value || '').trim();
+  if(!modelo){
+    if($('ollama-status')) $('ollama-status').textContent = 'Escribí el nombre del modelo de Ollama que querés descargar.';
+    return;
+  }
+  const resultado = await post('/api/ollama', {action:'pull', model:modelo});
+  if(resultado){
+    if($('ollama-status')) $('ollama-status').textContent = `Descargando ${resultado.job.model}…`;
+    sondearDescargaOllamaHud(resultado.job.id);
+  }
+};
+if($('models-refresh')) $('models-refresh').onclick = actualizarModelosHud;
 
 async function actualizarResumenDashboard(){
   try{

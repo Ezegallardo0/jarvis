@@ -12,6 +12,7 @@ ddgs
 httpx
 keyring
 piper-tts
+pyaec==1.0.1
 pywin32
 spotipy
 pyinstaller
