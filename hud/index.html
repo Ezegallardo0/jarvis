@@ -719,6 +719,11 @@ body[data-live-state="error"] .live-reactor{border-color:var(--rd);box-shadow:0 
 }
 .ia-provider-card .card-actions button:hover{background:var(--cy);color:#031321}
 .ia-provider-card .check-row{display:flex;align-items:center;gap:6px;color:var(--tx-sec);font-size:10px;margin-top:6px}
+.provider-health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;margin:12px 0}
+.provider-health-card{padding:12px;border:1px solid var(--line-soft);border-radius:12px;background:rgba(4,16,27,.62);min-width:0}
+.provider-health-card h5{margin:0 0 6px;color:var(--tx);font-size:12px}
+.provider-health-card p{margin:4px 0;color:var(--tx-sec);font-size:10px;overflow-wrap:anywhere}
+.provider-health-card .health-error{color:#fca5a5}
 /* General form elements */
 #settings-modal label{display:block;color:var(--dim);font-size:11px;margin:8px 0 4px}
 #settings-modal input:not([type=checkbox]):not([type=range]),#settings-modal select{
@@ -2003,7 +2008,7 @@ body[data-view="chats"] #chats-modal .chats-panel{
         <span id="live-provider">Proveedor nativo sin conectar</span>
         <select id="live-provider-select" aria-label="Proveedor LIVE">
           <option value="gemini">Gemini Live</option>
-          <option value="openai">OpenAI GPT-Live</option>
+          <option value="openai" disabled>OpenAI GPT-Live · no disponible en modo gratuito</option>
         </select>
         <select id="live-voice-select" aria-label="Voz LIVE"></select>
       </div>
@@ -2148,7 +2153,6 @@ body[data-view="chats"] #chats-modal .chats-panel{
         <select id="cfg-proveedor">
           <option value="ollama">Ollama · Local</option>
           <option value="gemini">Gemini · nivel gratuito</option>
-          <option value="groq">Groq · nivel gratuito</option>
           <option value="openrouter">OpenRouter · solo modelos gratuitos</option>
         </select>
         <p class="hint" id="cfg-ai-active"></p>
@@ -2157,21 +2161,12 @@ body[data-view="chats"] #chats-modal .chats-panel{
         <select id="cfg-ai-fallback">
           <option value="ollama">Ollama · Local</option>
           <option value="gemini">Gemini · nivel gratuito</option>
-          <option value="groq">Groq · nivel gratuito</option>
           <option value="openrouter">OpenRouter · solo modelos gratuitos</option>
         </select>
         <label for="cfg-ai-priority-3">Prioridad 3</label>
         <select id="cfg-ai-priority-3">
           <option value="ollama">Ollama · Local</option>
           <option value="gemini">Gemini · nivel gratuito</option>
-          <option value="groq">Groq · nivel gratuito</option>
-          <option value="openrouter">OpenRouter · solo modelos gratuitos</option>
-        </select>
-        <label for="cfg-ai-priority-4">Prioridad 4</label>
-        <select id="cfg-ai-priority-4">
-          <option value="ollama">Ollama · Local</option>
-          <option value="gemini">Gemini · nivel gratuito</option>
-          <option value="groq">Groq · nivel gratuito</option>
           <option value="openrouter">OpenRouter · solo modelos gratuitos</option>
         </select>
         <p class="hint" id="cfg-ai-fallback-status">
@@ -2179,17 +2174,18 @@ body[data-view="chats"] #chats-modal .chats-panel{
         </p>
         <label class="check-row">
           <input id="cfg-confirm-gemini-free" type="checkbox">
-          Confirmo que Gemini está en el nivel gratuito y acepto sus condiciones de privacidad.
-        </label>
-        <label class="check-row">
-          <input id="cfg-confirm-groq-free" type="checkbox">
-          Confirmo que Groq está en el nivel gratuito de mi cuenta.
+          Confirmo que el proyecto Gemini usa el nivel gratuito sin facturación habilitada; acepto que sus términos indiquen uso de datos para mejorar productos.
         </label>
         <label for="cfg-timeout-ai">Timeout por proveedor (segundos)</label>
         <input id="cfg-timeout-ai" type="number" min="5" max="120" step="1">
         <p class="hint">
-          Las cuotas de Gemini y Groq dependen de la cuenta. OpenRouter se limita a modelos
-          gratuitos; Ollama se ejecuta localmente. Revisa las condiciones actuales del proveedor.
+          Groq no participa en el fallback gratuito mientras el modelo configurado tenga precio.
+          OpenRouter se limita a modelos gratuitos; Ollama se ejecuta localmente.
+        </p>
+        <p class="hint">
+          Con Gemini u OpenRouter, JARVIS envía el mensaje y el contexto de la conversación
+          al servicio externo. Para procesamiento local, priorizá Ollama. No incluyas datos
+          sensibles en solicitudes cloud.
         </p>
         <div id="cfg-provider-health" class="provider-health-grid" aria-live="polite"></div>
         <div class="settings-actions">
@@ -2515,7 +2511,15 @@ body[data-view="chats"] #chats-modal .chats-panel{
             <label for="cfg-key-groq">API Key</label>
             <input id="cfg-key-groq" data-api-key="groq" type="text" autocomplete="off" placeholder="Pegá tu API key">
             <p class="hint" id="api-status-groq" role="status"></p>
+            <p class="hint">No se usa en el fallback gratuito: el modelo Groq configurado tiene un precio publicado por token.</p>
             <label class="check-row"><input type="checkbox" data-clear-api-key="groq"> Eliminar clave guardada</label>
+          </section>
+          <section class="api-key-card">
+            <div class="api-key-title"><span class="provider-icon">OR</span><div><h4>OpenRouter Free</h4><p>Se restringe a modelos gratuitos</p></div></div>
+            <label for="cfg-key-openrouter">API Key</label>
+            <input id="cfg-key-openrouter" data-api-key="openrouter" type="text" autocomplete="off" placeholder="Pegá tu API key">
+            <p class="hint" id="api-status-openrouter" role="status"></p>
+            <label class="check-row"><input type="checkbox" data-clear-api-key="openrouter"> Eliminar clave guardada</label>
           </section>
           <section class="api-key-card">
             <div class="api-key-title"><span class="provider-icon cursor">C</span><div><h4>Cursor</h4><p>Cursor</p></div></div>
@@ -3059,7 +3063,7 @@ function pintarLive(d){
   if(Array.isArray(d.providers)){
     for(const option of $('live-provider-select').options){
       const info = d.providers.find(item => item.id === option.value);
-      option.disabled = !info || !info.configured;
+      option.disabled = option.value === 'openai' || !info || !info.configured || info.permitido === false;
       option.title = info?.configured ? info.model : 'Requiere una clave guardada en Windows';
     }
   }
@@ -3949,7 +3953,7 @@ function modeloDeProveedor(proveedor, datos){
 }
 
 function actualizarEstadoApiKeys(datos){
-  for(const proveedor of ['gemini','openai','groq','cursor','cloudflare']){
+  for(const proveedor of ['gemini','openai','groq','openrouter','cursor','cloudflare']){
     const guardada = datos.api_keys_guardadas?.[proveedor];
     const mascara = datos.api_keys_mascaradas?.[proveedor];
     const estado = guardada
@@ -3958,6 +3962,70 @@ function actualizarEstadoApiKeys(datos){
     $(`api-status-${proveedor}`).textContent = proveedor === 'cloudflare' && !datos.cloudflare_account_id
       ? `${estado} Falta el Account ID en Conexiones.`
       : estado;
+  }
+}
+
+const ordenProveedoresPermitidos = ['gemini','openrouter','ollama'];
+const camposOrdenProveedores = [
+  'cfg-proveedor','cfg-ai-fallback','cfg-ai-priority-3',
+];
+function establecerOrdenProveedores(orden, indiceModificado = -1){
+  const candidatos = Array.isArray(orden) ? orden : [];
+  const usados = new Set();
+  const normalizado = [];
+  for(let indice = 0; indice < camposOrdenProveedores.length; indice++){
+    let valor = candidatos[indice];
+    if(!ordenProveedoresPermitidos.includes(valor) || usados.has(valor)){
+      valor = ordenProveedoresPermitidos.find(item => !usados.has(item));
+    }
+    normalizado.push(valor);
+    usados.add(valor);
+  }
+  camposOrdenProveedores.forEach((id, indice) => {
+    $(id).value = normalizado[indice];
+  });
+  $('cfg-ai-fallback-status').textContent =
+    `Orden de respaldo: ${normalizado.map(item => item.toUpperCase()).join(' → ')}.`;
+  return normalizado;
+}
+
+function mostrarEstadoProveedores(proveedores){
+  const contenedor = $('cfg-provider-health');
+  contenedor.replaceChildren();
+  const etiquetas = {
+    conectado:'Disponible',
+    cooldown:'En espera temporal',
+    comprobando:'Comprobando',
+    sin_verificar:'Sin verificar',
+    error:'No disponible',
+  };
+  for(const proveedor of proveedores || []){
+    const tarjeta = document.createElement('article');
+    tarjeta.className = 'provider-health-card';
+    const titulo = document.createElement('h5');
+    titulo.textContent = `${proveedor.prioridad}. ${proveedor.id.toUpperCase()}`;
+    const datos = [
+      `Modelo: ${proveedor.modelo || 'no asignado'}`,
+      `Estado: ${etiquetas[proveedor.estado] || proveedor.estado}`,
+      `Latencia promedio: ${proveedor.latencia_promedio_ms == null ? 'sin medir' : `${proveedor.latencia_promedio_ms} ms`}`,
+      `Último uso: ${proveedor.ultimo_uso || 'nunca'}`,
+      `Errores registrados: ${proveedor.errores}`,
+      `Cuota: ${proveedor.limites}`,
+      `Cuenta: ${proveedor.configurado ? 'configurada' : 'sin credencial local'}${proveedor.confirmado_gratis ? '' : ' · requiere confirmación Free'}`,
+    ];
+    tarjeta.append(titulo);
+    for(const texto of datos){
+      const parrafo = document.createElement('p');
+      parrafo.textContent = texto;
+      tarjeta.append(parrafo);
+    }
+    if(proveedor.ultimo_error){
+      const error = document.createElement('p');
+      error.className = 'health-error';
+      error.textContent = `Último error interno: ${proveedor.ultimo_error}`;
+      tarjeta.append(error);
+    }
+    contenedor.append(tarjeta);
   }
 }
 
@@ -4159,6 +4227,13 @@ async function abrirAjustes(pagina='general', cambiarNav=true){
     $('cfg-proveedor').value = d.proveedor;
     $('cfg-permiso-control').checked = d.permiso_control_pc === true;
     $('cfg-ai-fallback').value = d.proveedor_ia_alternativo || '';
+    establecerOrdenProveedores(d.proveedores_ia_prioridad || [
+      d.proveedor,'openrouter','ollama',
+    ]);
+    $('cfg-confirm-gemini-free').checked =
+      (d.proveedores_ia_gratis_confirmados || []).includes('gemini');
+    $('cfg-timeout-ai').value = d.timeout_ia_seg ?? 30;
+    mostrarEstadoProveedores(d.proveedores_ia);
     $('cfg-ai-active').textContent = `Activo: ${d.proveedor} · ${modeloDeProveedor(d.proveedor, d)}`;
     $('cfg-tts').value = d.proveedor_tts;
     $('cfg-voice-id').value = d.elevenlabs_voice_id || '';
@@ -4172,6 +4247,7 @@ async function abrirAjustes(pagina='general', cambiarNav=true){
     $('cfg-modelo-openai').value = d.modelo_openai || '';
     $('cfg-modelo-cursor').value = d.modelo_cursor || '';
     $('cfg-modelo-groq-api').value = d.modelo_groq_api || '';
+    $('cfg-modelo-openrouter').value = d.modelo_openrouter || 'openrouter/free';
     $('cfg-modelo-cloudflare').value = d.modelo_cloudflare || '';
     $('cfg-cloudflare-account-id').value = d.cloudflare_account_id || '';
     $('cfg-modo-ensemble').value = d.modo_ensemble || 'auto';
@@ -4196,7 +4272,7 @@ async function abrirAjustes(pagina='general', cambiarNav=true){
     if(d.modelo_gemini) $('model-gemini').textContent = d.modelo_gemini;
     if(d.modelo_cursor) $('model-cursor').textContent = d.modelo_cursor;
 
-    for(const proveedor of ['gemini','openai','cursor','groq','cloudflare']){
+    for(const proveedor of ['gemini','openai','cursor','groq','cloudflare','openrouter']){
       const listaId = proveedor === 'groq' ? 'groq' : proveedor;
       const lista = $(`cfg-modelos-${listaId}`);
       if(lista){
@@ -4243,9 +4319,20 @@ if($('cfg-cerrar-bottom')) $('cfg-cerrar-bottom').onclick = cerrarAjustes;
 
 $('cfg-tema').onchange = () => aplicarTema($('cfg-tema').value);
 $('cfg-proveedor').onchange = () => {
+  const orden = camposOrdenProveedores.map(id => $(id).value);
+  establecerOrdenProveedores(orden, 0);
   const proveedor = $('cfg-proveedor').value;
   $('cfg-ai-active').textContent = `Proveedor seleccionado: ${proveedor} · ${modeloDeProveedor(proveedor, configuracionFormulario())}`;
 };
+for(let indice = 1; indice < camposOrdenProveedores.length; indice++){
+  $(camposOrdenProveedores[indice]).onchange = () => {
+    establecerOrdenProveedores(
+      camposOrdenProveedores.map(id => $(id).value),
+      indice,
+    );
+    $('cfg-proveedor').dispatchEvent(new Event('change'));
+  };
+}
 $('cfg-activacion-wake-word').onchange = () => {
   const control = $('cfg-activacion-wake-word');
   if(control.checked && control.dataset.modelInstalled !== 'true'){
@@ -4282,6 +4369,11 @@ function configuracionFormulario(){
     activacion_aplauso:$('cfg-activacion-aplauso').checked,
     salida:$('cfg-salida').value,
     proveedor:$('cfg-proveedor').value,
+    proveedores_ia_prioridad:camposOrdenProveedores.map(id => $(id).value),
+    proveedores_ia_gratis_confirmados:[
+      ...($('cfg-confirm-gemini-free').checked ? ['gemini'] : []),
+    ],
+    timeout_ia_seg:Number($('cfg-timeout-ai').value),
     permiso_control_pc:$('cfg-permiso-control').checked,
     api_keys:Object.fromEntries(Array.from(document.querySelectorAll('[data-api-key]')).map(input => [input.dataset.apiKey, input.value])),
     borrar_api_keys:Object.fromEntries(Array.from(document.querySelectorAll('[data-clear-api-key]')).map(input => [input.dataset.clearApiKey, input.checked])),
@@ -4304,6 +4396,7 @@ function configuracionFormulario(){
     modelo_openai:$('cfg-modelo-openai').value,
     modelo_cursor:$('cfg-modelo-cursor').value,
     modelo_groq_api:$('cfg-modelo-groq-api').value,
+    modelo_openrouter:$('cfg-modelo-openrouter').value,
     modelo_cloudflare:$('cfg-modelo-cloudflare').value,
     modo_ensemble:$('cfg-modo-ensemble').value,
     estrategia_ensemble:$('cfg-estrategia-ensemble').value,
@@ -4349,7 +4442,7 @@ async function probarIA(comparar){
   const guardado = await guardarAjustes();
   if(!guardado) return;
   $('cfg-ai-results').textContent = comparar
-    ? 'Midiendo los proveedores configurados con una solicitud en paralelo…'
+    ? 'Midiendo en orden los proveedores locales y gratuitos configurados…'
     : 'Probando conexión con el proveedor principal…';
   const resultado = await post('/test-ai', {comparar});
   if(!resultado){
@@ -4365,9 +4458,37 @@ async function probarIA(comparar){
     return `${item.proveedor.toUpperCase()} · ${item.modelo}: ${estado}`;
   });
   $('cfg-ai-results').textContent = `${filas.join('\n')}\n${resultado.nota || ''}`;
+  try{
+    const estado = await fetch('/settings?t=' + encodeURIComponent(T), {
+      headers:{'X-Token':T},
+    });
+    if(estado.ok){
+      const datos = await estado.json();
+      mostrarEstadoProveedores(datos.proveedores_ia);
+    }
+  }catch(error){
+    $('cfg-ai-results').textContent += `\nNo pude actualizar el panel de estado: ${error.message}`;
+  }
 }
 $('cfg-test-ai').onclick = () => probarIA(false);
 $('cfg-benchmark-ai').onclick = () => probarIA(true);
+$('cfg-refresh-free-models').onclick = async () => {
+  $('cfg-refresh-free-models-status').textContent = 'Consultando el catálogo gratuito de OpenRouter…';
+  const resultado = await post('/refresh-free-models', {});
+  if(!resultado){
+    $('cfg-refresh-free-models-status').textContent = 'No se pudo actualizar el catálogo gratuito.';
+    return;
+  }
+  const modelos = resultado.modelos || [];
+  const selector = $('cfg-modelos-openrouter');
+  selector.replaceChildren(...modelos.filter(modelo => modelo.selector).map(modelo => {
+    const opcion = document.createElement('option');
+    opcion.value = modelo.id;
+    return opcion;
+  }));
+  $('cfg-refresh-free-models-status').textContent =
+    `${modelos.length} modelos gratuitos verificados (${resultado.actualizado}). ${resultado.nota || ''}`;
+};
 
 document.querySelectorAll('[data-test-audio]').forEach(b => b.onclick = async () => {
   const guardado = await guardarAjustes();

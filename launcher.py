@@ -168,6 +168,13 @@ class Lanzador:
             config.ACTIVACION_APLAUSO,
             config.ACTIVACION_WAKE_WORD,
         ) = self._leer_seleccion()
+        if config.PROVEEDOR_IA not in {
+            "ollama",
+            "gemini",
+            "openrouter",
+        }:
+            config.PROVEEDOR_IA = "gemini"
+        config.MODO_ENSEMBLE = "off"
         (
             config.PROVEEDORES_IA_PRIORIDAD,
             config.PROVEEDORES_IA_GRATIS_CONFIRMADOS,
@@ -299,11 +306,13 @@ class Lanzador:
         self.proveedores = {
             "Ollama (local)": "ollama",
             "Gemini Free": "gemini",
-            "Groq Free": "groq",
             "OpenRouter Free": "openrouter",
         }
         self.proveedor_var = tk.StringVar(
-            value=next((label for label, code in self.proveedores.items() if code == proveedor), "Gemini (rápido)")
+            value=next(
+                (label for label, code in self.proveedores.items() if code == proveedor),
+                "Gemini Free",
+            )
         )
         self._proveedor_modelo_visible = proveedor
         try:
@@ -1439,7 +1448,7 @@ class Lanzador:
         confirmados = [
             proveedor
             for proveedor in dict.fromkeys(confirmados)
-            if proveedor in {"gemini", "groq"}
+            if proveedor == "gemini"
         ]
         modelo_openrouter = str(
             datos.get("modelo_openrouter", config.MODELO_OPENROUTER)
@@ -1572,7 +1581,7 @@ class Lanzador:
             (
                 datos.get("proveedor", config.PROVEEDOR_IA)
                 if datos.get("proveedor", config.PROVEEDOR_IA)
-                in {"ollama", "gemini", "groq", "openrouter"}
+                in {"ollama", "gemini", "openrouter"}
                 else config.PROVEEDOR_IA
             ),
             (
@@ -1591,7 +1600,7 @@ class Lanzador:
             (
                 datos.get("proveedor_ia_alternativo", config.PROVEEDOR_IA_ALTERNATIVO)
                 if datos.get("proveedor_ia_alternativo", config.PROVEEDOR_IA_ALTERNATIVO)
-                in {"", "gemini", "groq", "openrouter"}
+                in {"", "gemini", "openrouter"}
                 else ""
             ),
             datos.get("ollama_host", config.OLLAMA_HOST),
@@ -1611,11 +1620,7 @@ class Lanzador:
                 if datos.get("tema_hud") in {"cian", "violeta", "verde"}
                 else config.TEMA_HUD
             ),
-            (
-                datos["modo_ensemble"]
-                if datos.get("modo_ensemble") in {"auto", "on", "off"}
-                else config.MODO_ENSEMBLE
-            ),
+            "off",
             (
                 estrategia_ensemble
                 if estrategia_ensemble in {"mejor", "rapido", "verificar", "votar"}
@@ -2494,10 +2499,21 @@ class Lanzador:
                 cerebro = Cerebro(provider="ollama")
             except Exception as error_local:
                 self.ia_error += f" El Core local no pudo inicializarse: {error_local}"
-                self._agregar_mensaje(config.NOMBRE, self.ia_error)
+                print(f"[ia:ollama] {self.ia_error}")
+                self._agregar_mensaje(
+                    config.NOMBRE,
+                    "Ahora no puedo responder, pero podés volver a intentarlo más tarde.",
+                )
                 self._estado("No se pudo iniciar el Core local.")
                 self.asistente_activo = False
                 return
+        preparar = getattr(cerebro, "preparar_proveedor_disponible", None)
+        if callable(preparar):
+            try:
+                preparar()
+            except Exception as error:
+                self.ia_error = f"No pude preparar un proveedor gratuito: {error}"
+                print(f"[ia] {self.ia_error}")
         error = None
         if self.modo != "espera":
             try:
@@ -2509,10 +2525,10 @@ class Lanzador:
             self.ia_estado = "error"
             self.ia_error = error
             self._publicar_info()
-            self._agregar_mensaje(config.NOMBRE, error)
+            print(f"[ia] No hay proveedores de IA disponibles: {error}")
             self._agregar_mensaje(
                 config.NOMBRE,
-                "El Core local sigue disponible para comandos reconocidos aunque la IA no responda.",
+                "Ahora no puedo responder, pero podés volver a intentarlo más tarde.",
             )
         else:
             self.ia_estado = getattr(cerebro, "ia_estado", "sin_verificar")
@@ -3602,6 +3618,16 @@ class Lanzador:
                 preferred_provider=selected_provider,
             )
             available = manager.available_providers()
+            live_gratis_confirmado = (
+                "gemini" in config.PROVEEDORES_IA_GRATIS_CONFIRMADOS
+            )
+            for item in available:
+                item["permitido"] = (
+                    item["id"] == "gemini" and live_gratis_confirmado
+                )
+                item["configured"] = bool(
+                    item["configured"] and item["permitido"]
+                )
         except Exception as error:
             self._agregar_mensaje(
                 config.NOMBRE,
@@ -3614,8 +3640,8 @@ class Lanzador:
         if not configured:
             self._agregar_mensaje(
                 config.NOMBRE,
-                "JARVIS LIVE nativo necesita una clave de Gemini u OpenAI guardada "
-                "en el Administrador de credenciales. El micrófono no se activó.",
+                "JARVIS LIVE requiere una clave de Gemini guardada y la confirmación "
+                "del nivel gratuito en Ajustes. El micrófono no se activó.",
                 error=True,
             )
             self._publicar_live("error")
@@ -3889,8 +3915,32 @@ class Lanzador:
             )
 
     def _configurar_cerebro(self, cerebro, *argumentos):
+        import ai_provider_runtime
+
+        principal = getattr(cerebro, "_cerebro_principal", cerebro)
+        proveedor_solicitado = argumentos[0]
+        proveedor_actual = getattr(principal, "proveedor", None)
+        en_cooldown = (
+            ai_provider_runtime.estado_proveedor(proveedor_solicitado)[
+                "cooldown_seconds"
+            ]
+            > 0
+        )
+        if proveedor_actual != proveedor_solicitado:
+            if en_cooldown:
+                principal.proveedor_primario = proveedor_solicitado
+                return False
+        elif en_cooldown:
+            fallback = getattr(principal, "_activar_fallback", None)
+            if callable(fallback) and fallback({proveedor_solicitado}):
+                principal.proveedor_primario = proveedor_solicitado
+                return True
+            principal.proveedor_primario = proveedor_solicitado
+            return False
         with self._cerebro_lock:
-            return cerebro.configurar(*argumentos)
+            resultado = cerebro.configurar(*argumentos)
+            principal.proveedor_primario = proveedor_solicitado
+            return resultado
 
     def _responder_cerebro(self, cerebro, texto):
         with self._cerebro_lock:
@@ -3899,6 +3949,15 @@ class Lanzador:
     def _seleccionar_proveedor_live(self, proveedor):
         manager = self._live_manager
         try:
+            if proveedor != "gemini":
+                raise ValueError(
+                    "JARVIS LIVE está limitado a Gemini Free; los proveedores de pago "
+                    "no se activan automáticamente."
+                )
+            if "gemini" not in config.PROVEEDORES_IA_GRATIS_CONFIRMADOS:
+                raise ValueError(
+                    "Confirmá el nivel gratuito de Gemini en Ajustes antes de iniciar LIVE."
+                )
             if manager is not None:
                 manager.select_provider(proveedor)
                 if (
@@ -4157,9 +4216,9 @@ class Lanzador:
         import ai_provider_runtime
 
         limites_gratis = {
-            "gemini": "Cuota gratuita variable por proyecto; verificar en AI Studio.",
-            "groq": "Límites gratuitos dependen del modelo y la cuenta.",
-            "openrouter": "Solo modelos :free; límite documentado de 20 solicitudes/min y 50/día.",
+            "gemini": "Free: $0 por tokens estándar; cuota variable por proyecto. AI Studio muestra límites actuales.",
+            "groq": "No se usa en modo gratuito: el modelo configurado tiene precio por token.",
+            "openrouter": "Solo modelos :free ($0); 20 solicitudes/min y 50/día si se compraron menos de $10 en créditos.",
             "ollama": "Local; sin cuota de API. Consumo sujeto a CPU/RAM/GPU.",
         }
         proveedores_ia = []
@@ -4186,7 +4245,7 @@ class Lanzador:
                         or claves_guardadas.get(codigo, False)
                     ),
                     "confirmado_gratis": (
-                        codigo not in {"gemini", "groq"}
+                        codigo != "gemini"
                         or codigo in config.PROVEEDORES_IA_GRATIS_CONFIRMADOS
                     ),
                     "limites": limites_gratis[codigo],
@@ -4278,7 +4337,7 @@ class Lanzador:
                     p in ai_providers.PROVEEDORES
                     and self._clave_guardada_o_entorno(p)
                     and (
-                        p not in {"gemini", "groq"}
+                        p != "gemini"
                         or p in config.PROVEEDORES_IA_GRATIS_CONFIRMADOS
                     )
                 )
@@ -4290,6 +4349,7 @@ class Lanzador:
             PROVEEDORES_IA_CONFIRMACION_GRATUITA,
             PROVEEDORES_IA_GRATUITOS,
         )
+        import ai_provider_runtime
 
         proveedores = (
             list(config.PROVEEDORES_IA_PRIORIDAD)
@@ -4324,6 +4384,9 @@ class Lanzador:
                         else any(modelo.split(":")[0] == config.MODELO for modelo in modelos)
                     )
                 except Exception:
+                    ai_provider_runtime.registrar_error(
+                        proveedor, "No se pudo conectar con Ollama."
+                    )
                     resultados.append({
                         "proveedor": proveedor,
                         "modelo": config.MODELO,
@@ -4331,6 +4394,14 @@ class Lanzador:
                         "error": "No se pudo conectar con Ollama.",
                     })
                 else:
+                    if presente:
+                        ai_provider_runtime.registrar_exito(
+                            proveedor, (time.perf_counter() - inicio) * 1000
+                        )
+                    else:
+                        ai_provider_runtime.registrar_error(
+                            proveedor, "El modelo no está descargado en Ollama."
+                        )
                     resultados.append({
                         "proveedor": proveedor,
                         "modelo": config.MODELO,
@@ -4374,13 +4445,20 @@ class Lanzador:
                     timeout=config.TIMEOUT_IA_SEG,
                 )
             except Exception as error:
+                detalle = ai_providers.error_publico(proveedor, error, clave)
+                ai_provider_runtime.registrar_error(
+                    proveedor,
+                    detalle,
+                    getattr(error, "status_code", None),
+                )
                 resultados.append({
                     "proveedor": proveedor,
                     "modelo": modelo,
                     "estado": "error",
-                    "error": ai_providers.error_publico(proveedor, error, clave),
+                    "error": detalle,
                 })
             else:
+                ai_provider_runtime.registrar_exito(proveedor, tiempo_ms)
                 resultados.append({
                     "proveedor": proveedor,
                     "modelo": modelo,
@@ -4457,7 +4535,7 @@ class Lanzador:
         if (
             not isinstance(confirmados_gratis, list)
             or any(not isinstance(item, str) for item in confirmados_gratis)
-            or any(item not in {"gemini", "groq"} for item in confirmados_gratis)
+            or any(item != "gemini" for item in confirmados_gratis)
         ):
             raise ValueError("La confirmación de niveles gratuitos no es válida.")
         confirmados_gratis = list(dict.fromkeys(confirmados_gratis))
@@ -4564,7 +4642,6 @@ class Lanzador:
             raise ValueError("La dirección de Ollama debe comenzar con http:// o https://.")
         if proveedor == "cloudflare" and not cloudflare_account_id:
             raise ValueError("Configurá el Account ID de Cloudflare en Conexiones.")
-        modo_ensemble = "off"
         estrategia_ensemble = str(datos.get("estrategia_ensemble", config.ESTRATEGIA_ENSEMBLE)).lower()
         if estrategia_ensemble not in {"mejor", "rapido", "verificar", "votar"}:
             estrategia_ensemble = "mejor"

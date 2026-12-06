@@ -38,8 +38,6 @@ PROVEEDORES = {
         "MODELO_GROQ_API",
         "https://api.groq.com/openai/v1",
         "max_tokens",
-        free_tier=True,
-        requiere_confirmacion_gratuita=True,
     ),
     "openrouter": Proveedor(
         "OpenRouter Free",
@@ -65,8 +63,8 @@ PROVEEDORES = {
     ),
 }
 
-PROVEEDORES_IA_GRATUITOS = ("gemini", "groq", "openrouter")
-PROVEEDORES_IA_CONFIRMACION_GRATUITA = ("gemini", "groq")
+PROVEEDORES_IA_GRATUITOS = ("gemini", "openrouter")
+PROVEEDORES_IA_CONFIRMACION_GRATUITA = ("gemini",)
 PROVEEDORES_IA_PRIORIZABLES = (*PROVEEDORES_IA_GRATUITOS, "ollama")
 
 

@@ -465,13 +465,19 @@ class Cerebro:
                     f"Falta la API key de {nombre}. Ingresala desde Configuración."
                 )
                 print(f"[core] {self.ia_error}")
-            elif self.proveedor != proveedor or self.api_key != api_key or self.cliente is None:
+            elif (
+                self.proveedor != proveedor
+                or self.api_key != api_key
+                or self.cliente is None
+                or getattr(self, "timeout_ia_seg", None) != config.TIMEOUT_IA_SEG
+            ):
                 try:
                     self.cliente = ai_providers.crear_cliente(
                         proveedor,
                         api_key,
                         timeout=config.TIMEOUT_IA_SEG,
                     )
+                    self.timeout_ia_seg = config.TIMEOUT_IA_SEG
                 except ModuleNotFoundError as error:
                     if error.name != "openai":
                         raise
@@ -486,7 +492,9 @@ class Cerebro:
                 except Exception as error:
                     self.cliente = None
                     self.ia_estado = "error"
-                    self.ia_error = f"No pude preparar {proveedor}: {error}"
+                    self.ia_error = ai_providers.error_publico(
+                        proveedor, error, api_key
+                    )
                     print(f"[core] {self.ia_error}")
         self.proveedor = proveedor
         self.api_key = api_key
@@ -544,6 +552,15 @@ class Cerebro:
         self.ia_error = ""
         return None
 
+    def preparar_proveedor_disponible(self):
+        """Select an authorized configured provider before the first user request."""
+        if self.cliente is not None and (
+            self.proveedor == "ollama"
+            or self._proveedor_gratuito_autorizado(self.proveedor)
+        ):
+            return True
+        return self._activar_fallback({self.proveedor})
+
     def _sistema(self, consulta=""):
         sistema = _sistema_base(consulta)
         resumen = getattr(self, "resumen_conversacion", "").strip()
@@ -557,6 +574,11 @@ class Cerebro:
 
     def resumir_conversacion(self, mensajes, resumen_anterior=""):
         """Resume contexto antiguo sin alterar el historial activo del proveedor."""
+        if self.proveedor != "ollama" and not self._proveedor_gratuito_autorizado(
+            self.proveedor
+        ):
+            if not self._activar_fallback({self.proveedor}):
+                raise RuntimeError("No hay un proveedor gratuito autorizado.")
         lineas = [
             f"{mensaje['role']}: {mensaje['content']}"
             for mensaje in mensajes
@@ -638,6 +660,20 @@ class Cerebro:
                     self, texto, resultado_local.respuesta
                 )
         self._recuperar_proveedor_primario()
+        if (
+            ai_provider_runtime.estado_proveedor(self.proveedor)[
+                "cooldown_seconds"
+            ]
+            > 0
+        ):
+            if self._activar_fallback({self.proveedor}):
+                return self.responder(
+                    texto,
+                    permitir_herramientas=permitir_herramientas,
+                    al_fragmento=al_fragmento,
+                    usuario_agregado=usuario_agregado,
+                )
+            return "No pude responder en este momento. Probá de nuevo más tarde."
         if self.proveedor != "ollama" and not self._proveedor_gratuito_autorizado(
             self.proveedor
         ):
@@ -1038,8 +1074,6 @@ class Cerebro:
         modelo = ai_providers.obtener_modelo(proveedor)
         if proveedor == "gemini":
             return modelo == "gemini-3.8-flash"
-        if proveedor == "groq":
-            return modelo in config.MODELOS_IA["groq"]
         return modelo == "openrouter/free" or modelo.endswith(":free")
 
     def _clave_para_proveedor(self, proveedor):
@@ -1062,9 +1096,9 @@ class Cerebro:
             return ""
 
     def _recuperar_proveedor_primario(self):
-        if self.proveedor == self.proveedor_primario:
+        proveedor = getattr(self, "proveedor_primario", config.PROVEEDOR_IA)
+        if self.proveedor == proveedor:
             return False
-        proveedor = self.proveedor_primario
         if proveedor != "ollama" and not self._proveedor_gratuito_autorizado(proveedor):
             return False
         clave = (
@@ -1122,6 +1156,10 @@ class Cerebro:
             if self.cliente is not None:
                 print(f"[ia:{proveedor}] Se habilitó el siguiente proveedor elegible.")
                 return True
+            ai_provider_runtime.registrar_error(
+                proveedor,
+                self.ia_error or "No se pudo inicializar el proveedor.",
+            )
             (
                 self.proveedor,
                 self.api_key,

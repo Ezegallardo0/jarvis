@@ -2,13 +2,14 @@
 
 Uso:
     venv\\Scripts\\python.exe test_providers.py
-    venv\\Scripts\\python.exe test_providers.py gemini groq
+    venv\\Scripts\\python.exe test_providers.py gemini openrouter
 """
 import os
 import sys
 
 import ai_providers
 import config
+from ai_provider_config import PROVEEDORES_IA_GRATUITOS
 
 try:
     import keyring
@@ -34,8 +35,17 @@ def obtener_clave(proveedor):
 
 
 def main():
-    proveedores = sys.argv[1:] or list(ai_providers.PROVEEDORES.keys())
+    proveedores = sys.argv[1:]
+    if not proveedores:
+        print(
+            "Indicá explícitamente uno o más proveedores gratuitos "
+            f"({', '.join(PROVEEDORES_IA_GRATUITOS)}); no se enviaron solicitudes."
+        )
+        return
     for proveedor in proveedores:
+        if proveedor not in PROVEEDORES_IA_GRATUITOS:
+            print(f"[{proveedor}] omitido: este diagnóstico solo prueba proveedores gratuitos")
+            continue
         if proveedor not in ai_providers.PROVEEDORES:
             print(f"[{proveedor}] desconocido")
             continue

@@ -106,6 +106,8 @@ def catalogo_proveedores():
 
 def actualizar_modelos_openrouter_gratuitos(timeout=10):
     """Fetch only zero-priced OpenRouter model variants; never returns paid IDs."""
+    from decimal import Decimal, InvalidOperation
+
     import httpx
 
     respuesta = httpx.get(
@@ -118,11 +120,14 @@ def actualizar_modelos_openrouter_gratuitos(timeout=10):
     for modelo in datos.get("data", []):
         identificador = str(modelo.get("id") or "")
         precios = modelo.get("pricing") or {}
-        if (
-            not identificador.endswith(":free")
-            or str(precios.get("prompt")) != "0"
-            or str(precios.get("completion")) != "0"
-        ):
+        if not identificador.endswith(":free"):
+            continue
+        try:
+            precio_entrada = Decimal(str(precios["prompt"]))
+            precio_salida = Decimal(str(precios["completion"]))
+        except (KeyError, InvalidOperation, TypeError, ValueError):
+            continue
+        if precio_entrada != 0 or precio_salida != 0:
             continue
         modelos.append(
             {

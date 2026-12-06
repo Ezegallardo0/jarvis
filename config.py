@@ -30,7 +30,7 @@ MODELO_OPENROUTER = "openrouter/free"
 MODELO_CLOUDFLARE = "@cf/zai-org/glm-4.7-flash"
 CLOUDFLARE_ACCOUNT_ID = os.environ.get("CLOUDFLARE_ACCOUNT_ID", "")
 PROVEEDOR_IA_ALTERNATIVO = ""
-PROVEEDORES_IA_PRIORIDAD = ["gemini", "groq", "openrouter", "ollama"]
+PROVEEDORES_IA_PRIORIDAD = ["gemini", "openrouter", "ollama"]
 PROVEEDORES_IA_GRATIS_CONFIRMADOS = []
 TIMEOUT_IA_SEG = 30
 
